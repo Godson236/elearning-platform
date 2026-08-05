@@ -1,0 +1,72 @@
+<?php
+
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BadgeController;
+use App\Http\Controllers\Api\CertificateController;
+use App\Http\Controllers\Api\CourseController;
+use App\Http\Controllers\Api\EnrollmentController;
+use App\Http\Controllers\Api\Instructor\DashboardController;
+use App\Http\Controllers\Api\LessonController;
+use App\Http\Controllers\Api\ModuleController;
+use App\Http\Controllers\Api\QuizController;
+use Illuminate\Support\Facades\Route;
+
+// --- Auth ---
+Route::post('/register', [AuthController::class, 'register']);
+Route::post('/login', [AuthController::class, 'login']);
+
+// --- Catalogue public (cours publiés) ---
+Route::get('/courses', [CourseController::class, 'index']);
+Route::get('/courses/{course}', [CourseController::class, 'show']);
+Route::get('/badges', [BadgeController::class, 'index']);
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/me', [AuthController::class, 'me']);
+
+    // --- Cours (création/édition réservée formateur/admin, vérifiée dans le contrôleur) ---
+    Route::post('/courses', [CourseController::class, 'store']);
+    Route::put('/courses/{course}', [CourseController::class, 'update']);
+    Route::delete('/courses/{course}', [CourseController::class, 'destroy']);
+
+    Route::post('/courses/{course}/modules', [ModuleController::class, 'store']);
+    Route::put('/modules/{module}', [ModuleController::class, 'update']);
+    Route::delete('/modules/{module}', [ModuleController::class, 'destroy']);
+
+    Route::get('/lessons/{lesson}', [LessonController::class, 'show']);
+    Route::post('/modules/{module}/lessons', [LessonController::class, 'store']);
+    Route::put('/lessons/{lesson}', [LessonController::class, 'update']);
+    Route::delete('/lessons/{lesson}', [LessonController::class, 'destroy']);
+    Route::post('/lessons/{lesson}/complete', [LessonController::class, 'complete']);
+
+    Route::post('/modules/{module}/quizzes', [QuizController::class, 'store']);
+    Route::get('/quizzes/{quiz}', [QuizController::class, 'show']);
+    Route::put('/quizzes/{quiz}', [QuizController::class, 'update']);
+    Route::delete('/quizzes/{quiz}', [QuizController::class, 'destroy']);
+    Route::post('/quizzes/{quiz}/submit', [QuizController::class, 'submit']);
+
+    // --- Inscriptions / progression apprenant ---
+    Route::get('/my-courses', [EnrollmentController::class, 'myCourses']);
+    Route::post('/courses/{course}/enroll', [EnrollmentController::class, 'enroll']);
+    Route::get('/courses/{course}/progress', [EnrollmentController::class, 'progress']);
+
+    // --- Gamification ---
+    Route::get('/my-badges', [BadgeController::class, 'myBadges']);
+    Route::post('/badges', [BadgeController::class, 'store']);
+    Route::get('/my-certificates', [CertificateController::class, 'myCertificates']);
+    Route::get('/courses/{course}/certificate', [CertificateController::class, 'download']);
+
+    // --- Admin User Management ---
+    Route::get('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
+    Route::delete('/admin/users/{user}', [\App\Http\Controllers\Api\UserController::class, 'destroy']);
+
+    // --- Tableau de bord formateur ---
+    Route::prefix('instructor')->middleware('role:formateur,admin')->group(function () {
+        Route::get('/overview', [DashboardController::class, 'overview']);
+        Route::get('/course-stats', [DashboardController::class, 'courseStats']);
+        Route::get('/difficulties', [DashboardController::class, 'difficulties']);
+        Route::get('/inactive-students', [DashboardController::class, 'inactiveStudents']);
+        Route::get('/courses/{course}/students', [DashboardController::class, 'courseStudents']);
+    });
+});
+
