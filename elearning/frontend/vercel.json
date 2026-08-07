@@ -1,4 +1,7 @@
 {
+  "env": {
+    "VITE_API_URL": "https://peboro.alwaysdata.net/api"
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]
