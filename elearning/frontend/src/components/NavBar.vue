@@ -14,8 +14,9 @@ async function handleLogout() {
 <template>
   <header class="bg-primary-900 text-white sticky top-0 z-20 shadow">
     <nav class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-      <RouterLink to="/catalogue" class="font-display text-xl font-bold flex items-center gap-2">
-        <span>🎓</span> E-Learning
+      <RouterLink to="/" class="font-display text-xl font-bold flex items-center gap-2">
+        <img src="/logo-isi.png" alt="ISI Logo" class="h-8 w-auto rounded object-contain bg-white p-0.5" />
+        <span class="text-lg md:text-xl">ISI-SUPTECH E-Learning</span>
       </RouterLink>
 
       <div class="hidden md:flex items-center gap-6 text-sm">
@@ -24,6 +25,7 @@ async function handleLogout() {
           <RouterLink v-if="auth.isApprenant" to="/tableau-de-bord" class="hover:text-accent-400 transition">Mes cours</RouterLink>
           <RouterLink v-if="auth.isApprenant" to="/badges" class="hover:text-accent-400 transition">Badges</RouterLink>
           <RouterLink v-if="auth.isApprenant" to="/certificats" class="hover:text-accent-400 transition">Certificats</RouterLink>
+          <RouterLink to="/calendrier" class="hover:text-accent-400 transition">Calendrier</RouterLink>
           <RouterLink v-if="auth.canManageCourses" to="/formateur" class="hover:text-accent-400 transition">Espace formateur</RouterLink>
           <RouterLink v-if="auth.isAdmin" to="/admin/utilisateurs" class="hover:text-accent-400 transition">Utilisateurs</RouterLink>
         </template>

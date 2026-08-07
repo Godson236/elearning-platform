@@ -2,12 +2,12 @@
 import { ref, onMounted } from 'vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
+import { useToastStore } from '../stores/toast'
 
 const auth = useAuthStore()
+const toast = useToastStore()
 const users = ref([])
 const loading = ref(true)
-const errorMessage = ref('')
-const successMessage = ref('')
 
 async function fetchUsers() {
   try {
@@ -16,14 +16,14 @@ async function fetchUsers() {
     users.value = data
     loading.value = false
   } catch (error) {
-    errorMessage.value = "Impossible de charger la liste des utilisateurs."
+    toast.error("Impossible de charger la liste des utilisateurs.")
     loading.value = false
   }
 }
 
 async function deleteUser(user) {
   if (user.id === auth.user.id) {
-    alert("Vous ne pouvez pas supprimer votre propre compte administrateur.")
+    toast.error("Vous ne pouvez pas supprimer votre propre compte administrateur.")
     return
   }
   
@@ -33,11 +33,9 @@ async function deleteUser(user) {
   try {
     await api.delete(`/admin/users/${user.id}`)
     users.value = users.value.filter(u => u.id !== user.id)
-    successMessage.value = `L'utilisateur ${user.name} a été supprimé avec succès.`
-    setTimeout(() => { successMessage.value = '' }, 3000)
+    toast.success(`L'utilisateur ${user.name} a été supprimé avec succès.`)
   } catch (error) {
-    errorMessage.value = error.response?.data?.message || "Une erreur est survenue lors de la suppression de l'utilisateur."
-    setTimeout(() => { errorMessage.value = '' }, 4000)
+    toast.error(error.response?.data?.message || "Une erreur est survenue lors de la suppression de l'utilisateur.")
   }
 }
 
@@ -58,14 +56,6 @@ onMounted(() => {
       <div class="bg-primary-50 text-primary-700 px-4 py-2 rounded-lg text-sm font-semibold border border-primary-100 self-start">
         Mode Administrateur Actif
       </div>
-    </div>
-
-    <!-- Alertes -->
-    <div v-if="successMessage" class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg mb-6 text-sm flex items-center gap-2">
-      <span>✅</span> {{ successMessage }}
-    </div>
-    <div v-if="errorMessage" class="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-lg mb-6 text-sm flex items-center gap-2">
-      <span>⚠️</span> {{ errorMessage }}
     </div>
 
     <!-- Chargement -->

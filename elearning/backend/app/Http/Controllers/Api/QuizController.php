@@ -71,11 +71,38 @@ class QuizController extends Controller
             'description' => 'nullable|string',
             'passing_score' => 'nullable|integer|min:0|max:100',
             'time_limit_minutes' => 'nullable|integer|min:1',
+            'questions' => 'nullable|array',
+            'questions.*.question_text' => 'required|string',
+            'questions.*.points' => 'nullable|integer|min:1',
+            'questions.*.answers' => 'required|array|min:2',
+            'questions.*.answers.*.answer_text' => 'required|string',
+            'questions.*.answers.*.is_correct' => 'required|boolean',
         ]);
 
-        $quiz->update($data);
+        $quiz->update([
+            'title' => $data['title'] ?? $quiz->title,
+            'description' => $data['description'] ?? $quiz->description,
+            'passing_score' => $data['passing_score'] ?? $quiz->passing_score,
+            'time_limit_minutes' => $data['time_limit_minutes'] ?? $quiz->time_limit_minutes,
+        ]);
 
-        return response()->json($quiz);
+        if (isset($data['questions'])) {
+            $quiz->questions()->delete();
+
+            foreach ($data['questions'] as $i => $q) {
+                $question = $quiz->questions()->create([
+                    'question_text' => $q['question_text'],
+                    'points' => $q['points'] ?? 1,
+                    'order' => $i,
+                ]);
+
+                foreach ($q['answers'] as $a) {
+                    $question->answers()->create($a);
+                }
+            }
+        }
+
+        return response()->json($quiz->load('questions.answers'));
     }
 
     public function destroy(Request $request, Quiz $quiz)

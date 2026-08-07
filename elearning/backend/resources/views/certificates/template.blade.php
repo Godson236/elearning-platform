@@ -13,16 +13,16 @@
         }
         .frame {
             border: 14px solid #1e3a5f;
-            border-image: none;
             margin: 20px;
             padding: 60px;
             position: relative;
-            height: 620px;
+            height: 600px;
         }
         .inner-border {
             position: absolute;
             top: 12px; left: 12px; right: 12px; bottom: 12px;
             border: 2px solid #c9a227;
+            height: 572px;
         }
         .content { text-align: center; margin-top: 30px; }
         .eyebrow {
@@ -53,15 +53,17 @@
             margin-top: 20px;
         }
         .course strong { color: #1e3a5f; }
-        .meta {
-            margin-top: 60px;
-            display: flex;
-            justify-content: space-between;
+        .meta-table {
+            margin-top: 100px;
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .meta-table td {
             font-size: 12px;
             color: #777;
+            border-top: 1px solid #999;
+            padding-top: 8px;
         }
-        .meta div { width: 45%; }
-        .line { border-top: 1px solid #999; margin-bottom: 6px; padding-top: 6px; }
     </style>
 </head>
 <body>
@@ -77,14 +79,16 @@
                 <strong>« {{ $course->title }} »</strong>
             </div>
 
-            <div class="meta">
-                <div class="line">
-                    N° {{ $certificate->certificate_number }}
-                </div>
-                <div class="line" style="text-align:right;">
-                    Délivré le {{ $certificate->issued_at->format('d/m/Y') }}
-                </div>
-            </div>
+            <table class="meta-table">
+                <tr>
+                    <td style="text-align: left; width: 50%;">
+                        N° d'enregistrement : {{ $certificate->certificate_number }}
+                    </td>
+                    <td style="text-align: right; width: 50%;">
+                        Délivré le : {{ $certificate->issued_at->format('d/m/Y') }}
+                    </td>
+                </tr>
+            </table>
         </div>
     </div>
 </body>

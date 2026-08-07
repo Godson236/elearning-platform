@@ -29,7 +29,14 @@ class LessonController extends Controller
             'video_url' => 'nullable|string',
             'duration_minutes' => 'nullable|integer|min:1',
             'order' => 'nullable|integer',
+            'pdf_file' => 'nullable|file|mimes:pdf|max:10240',
+            'pdf_path' => 'nullable|string',
         ]);
+
+        if ($request->hasFile('pdf_file')) {
+            $path = $request->file('pdf_file')->store('pdfs', 'public');
+            $data['pdf_path'] = asset('storage/' . $path);
+        }
 
         $lesson = $module->lessons()->create($data);
 
@@ -46,7 +53,14 @@ class LessonController extends Controller
             'video_url' => 'nullable|string',
             'duration_minutes' => 'nullable|integer|min:1',
             'order' => 'nullable|integer',
+            'pdf_file' => 'nullable|file|mimes:pdf|max:10240',
+            'pdf_path' => 'nullable|string',
         ]);
+
+        if ($request->hasFile('pdf_file')) {
+            $path = $request->file('pdf_file')->store('pdfs', 'public');
+            $data['pdf_path'] = asset('storage/' . $path);
+        }
 
         $lesson->update($data);
 

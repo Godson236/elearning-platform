@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Instructor\DashboardController;
 use App\Http\Controllers\Api\LessonController;
 use App\Http\Controllers\Api\ModuleController;
 use App\Http\Controllers\Api\QuizController;
+use App\Http\Controllers\Api\AcademicEventController;
 use Illuminate\Support\Facades\Route;
 
 // --- Auth ---
@@ -23,11 +24,14 @@ Route::get('/badges', [BadgeController::class, 'index']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
+    Route::get('/leaderboard', [AuthController::class, 'leaderboard']);
 
     // --- Cours (création/édition réservée formateur/admin, vérifiée dans le contrôleur) ---
     Route::post('/courses', [CourseController::class, 'store']);
     Route::put('/courses/{course}', [CourseController::class, 'update']);
     Route::delete('/courses/{course}', [CourseController::class, 'destroy']);
+    Route::post('/courses/{course}/start-live', [CourseController::class, 'startLive']);
+    Route::post('/courses/{course}/stop-live', [CourseController::class, 'stopLive']);
 
     Route::post('/courses/{course}/modules', [ModuleController::class, 'store']);
     Route::put('/modules/{module}', [ModuleController::class, 'update']);
@@ -55,18 +59,23 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/badges', [BadgeController::class, 'store']);
     Route::get('/my-certificates', [CertificateController::class, 'myCertificates']);
     Route::get('/courses/{course}/certificate', [CertificateController::class, 'download']);
+    Route::get('/student/interventions', [AuthController::class, 'myInterventions']);
+    Route::post('/student/interventions/{intervention}/reply', [AuthController::class, 'replyIntervention']);
+
+    Route::apiResource('/events', AcademicEventController::class);
 
     // --- Admin User Management ---
     Route::get('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
     Route::delete('/admin/users/{user}', [\App\Http\Controllers\Api\UserController::class, 'destroy']);
 
     // --- Tableau de bord formateur ---
-    Route::prefix('instructor')->middleware('role:formateur,admin')->group(function () {
+    Route::prefix('instructor')->group(function () {
         Route::get('/overview', [DashboardController::class, 'overview']);
         Route::get('/course-stats', [DashboardController::class, 'courseStats']);
         Route::get('/difficulties', [DashboardController::class, 'difficulties']);
         Route::get('/inactive-students', [DashboardController::class, 'inactiveStudents']);
         Route::get('/courses/{course}/students', [DashboardController::class, 'courseStudents']);
+        Route::post('/interventions', [DashboardController::class, 'storeIntervention']);
     });
 });
 

@@ -48,6 +48,20 @@ onMounted(load)
       {{ lesson.content }}
     </div>
 
+    <!-- Support de cours PDF -->
+    <div v-if="lesson.pdf_path" class="mt-6 p-4 bg-primary-50 border border-primary-100 rounded-2xl flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl bg-white p-2 rounded-xl shadow-sm border border-primary-50">📄</span>
+        <div>
+          <p class="text-sm font-bold text-primary-900">Support de cours PDF</p>
+          <p class="text-xs text-slate-500">Téléchargez le document d'accompagnement officiel.</p>
+        </div>
+      </div>
+      <a :href="lesson.pdf_path" target="_blank" download class="btn btn-outline text-xs py-2 px-4 shrink-0 bg-white shadow-sm hover:shadow transition">
+        📥 Télécharger
+      </a>
+    </div>
+
     <div class="mt-6">
       <div v-if="done" class="bg-green-50 text-green-700 rounded-lg p-4 text-sm">
         ✅ Leçon marquée comme terminée — vos points ont été mis à jour !

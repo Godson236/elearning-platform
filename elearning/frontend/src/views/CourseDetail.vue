@@ -49,6 +49,22 @@ onMounted(load)
   <div v-if="loading" class="max-w-5xl mx-auto px-4 py-10 text-slate-400">Chargement...</div>
 
   <div v-else-if="course" class="max-w-5xl mx-auto px-4 py-10">
+    <!-- Bandeau Live Visioconférence -->
+    <div v-if="course.is_live && enrollment" class="bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 text-white p-5 rounded-2xl mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-lg shadow-red-500/10 border border-red-500/30">
+      <div>
+        <p class="font-extrabold text-base flex items-center gap-2">
+          <span class="inline-block h-2.5 w-2.5 bg-white rounded-full animate-pulse"></span> 
+          🎥 Cours en direct visioconférence !
+        </p>
+        <p class="text-xs text-rose-100 mt-1">
+          Votre enseignant a démarré une session de cours interactive en temps réel. Cliquez ci-contre pour la rejoindre.
+        </p>
+      </div>
+      <RouterLink :to="{ name: 'live-classroom', params: { id: course.id } }" class="btn bg-white hover:bg-slate-100 text-red-600 font-bold border-0 text-xs py-2.5 px-4 shadow rounded-xl shrink-0 transition self-start sm:self-auto">
+        🚀 Rejoindre le cours en direct
+      </RouterLink>
+    </div>
+
     <div class="mb-8">
       <span class="badge-pill">{{ course.category || 'Général' }}</span>
       <h1 class="text-3xl font-display font-bold text-primary-900 mt-3">{{ course.title }}</h1>

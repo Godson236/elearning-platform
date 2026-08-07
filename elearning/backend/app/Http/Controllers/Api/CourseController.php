@@ -41,6 +41,9 @@ class CourseController extends Controller
             'level' => 'nullable|in:debutant,intermediaire,avance',
             'cover_image' => 'nullable|string',
             'points_reward' => 'nullable|integer|min:0',
+            'filiere' => 'nullable|string|max:100',
+            'niveau' => 'nullable|string|max:100',
+            'semestre' => 'nullable|string|max:100',
         ]);
 
         $data['formateur_id'] = $request->user()->id;
@@ -69,6 +72,9 @@ class CourseController extends Controller
             'cover_image' => 'nullable|string',
             'published' => 'sometimes|boolean',
             'points_reward' => 'nullable|integer|min:0',
+            'filiere' => 'nullable|string|max:100',
+            'niveau' => 'nullable|string|max:100',
+            'semestre' => 'nullable|string|max:100',
         ]);
 
         $course->update($data);
@@ -82,6 +88,22 @@ class CourseController extends Controller
         $course->delete();
 
         return response()->json(['message' => 'Cours supprimé.']);
+    }
+
+    public function startLive(Request $request, Course $course)
+    {
+        $this->authorizeOwner($request, $course);
+        $course->update(['is_live' => true]);
+
+        return response()->json($course);
+    }
+
+    public function stopLive(Request $request, Course $course)
+    {
+        $this->authorizeOwner($request, $course);
+        $course->update(['is_live' => false]);
+
+        return response()->json($course);
     }
 
     private function authorizeFormateur(Request $request): void

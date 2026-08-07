@@ -19,29 +19,68 @@ class DashboardController extends Controller
     {
         $formateurId = $request->user()->id;
         $courseIds = Course::where('formateur_id', $formateurId)->pluck('id');
+        $moduleIds = \App\Models\Module::whereIn('course_id', $courseIds)->pluck('id');
+        $quizIds = \App\Models\Quiz::whereIn('module_id', $moduleIds)->pluck('id');
 
         $enrollments = Enrollment::whereIn('course_id', $courseIds)->get();
         $studentIds = $enrollments->pluck('user_id')->unique();
 
-        $avgScore = QuizAttempt::whereIn('quiz_id', function ($q) use ($courseIds) {
-            $q->select('quizzes.id')
-                ->from('quizzes')
-                ->join('modules', 'modules.id', '=', 'quizzes.module_id')
-                ->whereIn('modules.course_id', $courseIds);
-        })->avg('score_percent');
+        $avgScore = QuizAttempt::whereIn('quiz_id', $quizIds)->avg('score_percent');
 
+        // Étudiants inactifs (inactifs depuis plus de 3 jours)
         $inactiveCount = User::whereIn('id', $studentIds)
             ->where(function ($q) {
                 $q->whereNull('last_activity_at')
-                    ->orWhere('last_activity_at', '<', now()->subDays(7));
+                    ->orWhere('last_activity_at', '<', now()->subDays(3));
             })->count();
+
+        // Meilleurs apprenants
+        $bestStudents = QuizAttempt::whereIn('quiz_id', $quizIds)
+            ->join('users', 'users.id', '=', 'quiz_attempts.user_id')
+            ->select('users.id', 'users.name', 'users.email', DB::raw('AVG(score_percent) as avg_score'))
+            ->groupBy('users.id', 'users.name', 'users.email')
+            ->orderByDesc('avg_score')
+            ->limit(5)
+            ->get()
+            ->map(fn($row) => [
+                'id' => $row->id,
+                'name' => $row->name,
+                'email' => $row->email,
+                'avg_score' => round($row->avg_score, 1)
+            ]);
+
+        // Apprenants en difficulté (note moyenne inférieure à 50%)
+        $difficultStudents = QuizAttempt::whereIn('quiz_id', $quizIds)
+            ->join('users', 'users.id', '=', 'quiz_attempts.user_id')
+            ->select('users.id', 'users.name', 'users.email', DB::raw('AVG(score_percent) as avg_score'))
+            ->groupBy('users.id', 'users.name', 'users.email')
+            ->having('avg_score', '<', 50)
+            ->get()
+            ->map(fn($row) => [
+                'id' => $row->id,
+                'name' => $row->name,
+                'email' => $row->email,
+                'avg_score' => round($row->avg_score, 1)
+            ]);
+
+        // Réponses des apprenants
+        $replies = \App\Models\PedagogicalIntervention::where('teacher_id', $formateurId)
+            ->whereNotNull('student_reply')
+            ->with('student:id,name,email')
+            ->orderByDesc('replied_at')
+            ->limit(5)
+            ->get();
 
         return response()->json([
             'total_courses' => $courseIds->count(),
             'total_students' => $studentIds->count(),
             'average_score_percent' => round($avgScore ?? 0, 1),
-            'inactive_students' => $inactiveCount,
+            'inactive_students_count' => $inactiveCount,
             'completed_courses' => $enrollments->whereNotNull('completed_at')->count(),
+            'best_students' => $bestStudents,
+            'difficult_students' => $difficultStudents,
+            'difficult_students_count' => $difficultStudents->count(),
+            'replies' => $replies,
         ]);
     }
 
@@ -116,7 +155,7 @@ class DashboardController extends Controller
         $students = User::whereIn('id', $studentIds)
             ->where(function ($q) {
                 $q->whereNull('last_activity_at')
-                    ->orWhere('last_activity_at', '<', now()->subDays(7));
+                    ->orWhere('last_activity_at', '<', now()->subDays(3));
             })
             ->get(['id', 'name', 'email', 'last_activity_at', 'points'])
             ->map(fn ($u) => array_merge($u->toArray(), ['days_inactive' => $u->daysInactive()]));
@@ -142,5 +181,31 @@ class DashboardController extends Controller
             });
 
         return response()->json($enrollments);
+    }
+
+    /** Permet au formateur de publier une alerte / relance de soutien en BDD */
+    public function storeIntervention(Request $request)
+    {
+        $teacher = $request->user();
+        abort_unless($teacher->isFormateur() || $teacher->isAdmin(), 403);
+
+        $data = $request->validate([
+            'student_id' => 'required|exists:users,id',
+            'type' => 'required|string|in:message,rattrapage,td,exercice',
+            'title' => 'nullable|string|max:255',
+            'content' => 'nullable|string',
+            'date' => 'nullable|date',
+        ]);
+
+        $intervention = \App\Models\PedagogicalIntervention::create([
+            'teacher_id' => $teacher->id,
+            'student_id' => $data['student_id'],
+            'type' => $data['type'],
+            'title' => $data['title'] ?? null,
+            'content' => $data['content'] ?? null,
+            'date' => $data['date'] ?? null,
+        ]);
+
+        return response()->json($intervention, 201);
     }
 }

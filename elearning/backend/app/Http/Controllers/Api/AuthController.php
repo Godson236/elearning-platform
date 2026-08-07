@@ -15,9 +15,19 @@ class AuthController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
+            'email' => [
+                'required',
+                'email',
+                'unique:users,email',
+                'regex:/^[A-Za-z0-9._%+-]+@(groupeisi\.com|isi\.edu\.sn|elearning\.local)$/i'
+            ],
             'password' => 'required|string|min:6|confirmed',
             'role' => 'nullable|in:formateur,apprenant',
+            'matricule' => 'required_if:role,apprenant|nullable|string|unique:users,matricule',
+        ], [
+            'email.regex' => 'L\'adresse e-mail doit être une adresse institutionnelle de l\'ISI (se terminant par @groupeisi.com ou @isi.edu.sn).',
+            'matricule.required_if' => 'Le matricule est obligatoire pour les étudiants de l\'institut.',
+            'matricule.unique' => 'Ce matricule est déjà utilisé par un autre compte.',
         ]);
 
         if ($validator->fails()) {
@@ -29,6 +39,7 @@ class AuthController extends Controller
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'role' => $request->role ?? 'apprenant',
+            'matricule' => $request->role === 'apprenant' ? $request->matricule : null,
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -78,6 +89,52 @@ class AuthController extends Controller
         $user = $request->user()->loadCount(['enrollments', 'certificates']);
         $user->load('badges');
 
+        $avgScore = \App\Models\QuizAttempt::where('user_id', $user->id)->avg('score_percent');
+        $user->average_quiz_score = $avgScore !== null ? round($avgScore, 1) : null;
+        $user->quiz_attempts_count = \App\Models\QuizAttempt::where('user_id', $user->id)->count();
+
         return response()->json($user);
+    }
+
+    public function leaderboard()
+    {
+        $users = User::where('role', 'apprenant')
+            ->orderByDesc('points')
+            ->limit(5)
+            ->select('id', 'name', 'points')
+            ->get();
+
+        return response()->json($users);
+    }
+
+    public function myInterventions(Request $request)
+    {
+        $user = $request->user();
+        $interventions = \App\Models\PedagogicalIntervention::where('student_id', $user->id)
+            ->with('teacher:id,name')
+            ->orderByDesc('created_at')
+            ->get();
+
+        return response()->json($interventions);
+    }
+
+    public function replyIntervention(Request $request, $interventionId)
+    {
+        $user = $request->user();
+        $intervention = \App\Models\PedagogicalIntervention::findOrFail($interventionId);
+        
+        // S'assurer que l'étudiant connecté est bien le destinataire
+        abort_unless($intervention->student_id === $user->id, 403);
+
+        $data = $request->validate([
+            'reply' => 'required|string|max:1000'
+        ]);
+
+        $intervention->update([
+            'student_reply' => $data['reply'],
+            'replied_at' => now()
+        ]);
+
+        return response()->json($intervention->load('teacher:id,name'));
     }
 }

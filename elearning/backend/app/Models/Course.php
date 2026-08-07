@@ -12,12 +12,12 @@ class Course extends Model
 
     protected $fillable = [
         'formateur_id', 'title', 'slug', 'description', 'category',
-        'level', 'cover_image', 'published', 'points_reward',
+        'level', 'cover_image', 'published', 'points_reward', 'filiere', 'niveau', 'semestre', 'is_live'
     ];
 
     protected function casts(): array
     {
-        return ['published' => 'boolean'];
+        return ['published' => 'boolean', 'is_live' => 'boolean'];
     }
 
     protected static function booted(): void
