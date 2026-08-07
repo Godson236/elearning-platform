@@ -8,7 +8,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const toast = useToastStore()
 
-const form = ref({ name: '', email: '', password: '', password_confirmation: '', role: 'apprenant' })
+const form = ref({ name: '', email: '', password: '', password_confirmation: '', role: 'apprenant', filiere: '', niveau: '' })
 const errors = ref({})
 const loading = ref(false)
 
@@ -76,17 +76,46 @@ async function submit() {
           </select>
         </div>
 
-        <div v-if="form.role === 'apprenant'">
-          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Matricule Étudiant</label>
-          <input
-            v-model="form.matricule"
-            type="text"
-            required
-            class="input mt-1.5 bg-slate-50 border-slate-200 focus:bg-white"
-            placeholder="Ex: ISI-2026-0001"
-          />
-          <p v-if="errors.matricule" class="text-xs text-red-600 mt-1">⚠️ {{ errors.matricule[0] }}</p>
+        <div v-if="form.role === 'apprenant'" class="space-y-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Matricule Étudiant</label>
+            <input
+              v-model="form.matricule"
+              type="text"
+              required
+              class="input mt-1.5 bg-slate-50 border-slate-200 focus:bg-white"
+              placeholder="Ex: ISI-2026-0001"
+            />
+            <p v-if="errors.matricule" class="text-xs text-red-600 mt-1">⚠️ {{ errors.matricule[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Filière</label>
+            <select v-model="form.filiere" required class="input mt-1.5 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="" disabled>Sélectionnez votre filière</option>
+              <option value="Génie Informatique">Génie Informatique</option>
+              <option value="Bases de Données">Bases de Données</option>
+              <option value="Développement">Développement</option>
+              <option value="Réseaux">Réseaux</option>
+              <option value="Sécurité">Sécurité</option>
+            </select>
+            <p v-if="errors.filiere" class="text-xs text-red-600 mt-1">⚠️ {{ errors.filiere[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Niveau d'études</label>
+            <select v-model="form.niveau" required class="input mt-1.5 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="" disabled>Sélectionnez votre niveau</option>
+              <option value="L1">Licence 1 (L1)</option>
+              <option value="L2">Licence 2 (L2)</option>
+              <option value="L3">Licence 3 (L3)</option>
+              <option value="M1">Master 1 (M1)</option>
+              <option value="M2">Master 2 (M2)</option>
+            </select>
+            <p v-if="errors.niveau" class="text-xs text-red-600 mt-1">⚠️ {{ errors.niveau[0] }}</p>
+          </div>
         </div>
+
 
         <div>
           <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Mot de passe</label>

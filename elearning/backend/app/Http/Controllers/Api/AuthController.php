@@ -24,10 +24,14 @@ class AuthController extends Controller
             'password' => 'required|string|min:6|confirmed',
             'role' => 'nullable|in:formateur,apprenant',
             'matricule' => 'required_if:role,apprenant|nullable|string|unique:users,matricule',
+            'filiere' => 'required_if:role,apprenant|nullable|string',
+            'niveau' => 'required_if:role,apprenant|nullable|string',
         ], [
             'email.regex' => 'L\'adresse e-mail doit être une adresse institutionnelle de l\'ISI (se terminant par @groupeisi.com ou @isi.edu.sn).',
             'matricule.required_if' => 'Le matricule est obligatoire pour les étudiants de l\'institut.',
             'matricule.unique' => 'Ce matricule est déjà utilisé par un autre compte.',
+            'filiere.required_if' => 'La filière est obligatoire pour les étudiants.',
+            'niveau.required_if' => 'Le niveau est obligatoire pour les étudiants.',
         ]);
 
         if ($validator->fails()) {
@@ -40,6 +44,8 @@ class AuthController extends Controller
             'password' => Hash::make($request->password),
             'role' => $request->role ?? 'apprenant',
             'matricule' => $request->role === 'apprenant' ? $request->matricule : null,
+            'filiere' => $request->role === 'apprenant' ? $request->filiere : null,
+            'niveau' => $request->role === 'apprenant' ? $request->niveau : null,
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -49,6 +55,7 @@ class AuthController extends Controller
             'token' => $token,
         ], 201);
     }
+
 
     public function login(Request $request, GamificationService $gamification)
     {
