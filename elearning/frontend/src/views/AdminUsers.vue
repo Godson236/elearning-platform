@@ -9,6 +9,31 @@ const toast = useToastStore()
 const users = ref([])
 const loading = ref(true)
 
+// Création d'utilisateur
+const showCreateModal = ref(false)
+const createForm = ref({ name: '', email: '', password: '', role: 'formateur', matricule: '', filiere: '', niveau: '' })
+const createErrors = ref({})
+const creating = ref(false)
+
+async function createUser() {
+  creating.value = true
+  createErrors.value = {}
+  try {
+    const { data } = await api.post('/admin/users', createForm.value)
+    users.value.unshift(data)
+    showCreateModal.value = false
+    // Réinitialiser
+    createForm.value = { name: '', email: '', password: '', role: 'formateur', matricule: '', filiere: '', niveau: '' }
+    toast.success("Utilisateur créé avec succès.")
+  } catch (error) {
+    createErrors.value = error.response?.data?.errors || {}
+    toast.error("Erreur lors de la création de l'utilisateur.")
+  } finally {
+    creating.value = false
+  }
+}
+
+
 async function fetchUsers() {
   try {
     loading.value = true
@@ -53,10 +78,19 @@ onMounted(() => {
         <h1 class="text-3xl font-display font-bold text-slate-900 dark:text-white">Gestion des Utilisateurs</h1>
         <p class="text-slate-500 mt-1">Espace d'administration pour gérer les enseignants, étudiants et administrateurs.</p>
       </div>
-      <div class="bg-primary-50 text-primary-700 px-4 py-2 rounded-lg text-sm font-semibold border border-primary-100 self-start">
-        Mode Administrateur Actif
+      <div class="flex items-center gap-3">
+        <button 
+          @click="showCreateModal = true" 
+          class="px-4 py-2.5 bg-primary-700 text-white rounded-xl shadow hover:bg-primary-800 transition text-sm font-semibold flex items-center gap-2"
+        >
+          ➕ Ajouter un utilisateur
+        </button>
+        <div class="bg-primary-50 text-primary-700 px-4 py-2 rounded-lg text-sm font-semibold border border-primary-100">
+          Mode Administrateur Actif
+        </div>
       </div>
     </div>
+
 
     <!-- Chargement -->
     <div v-if="loading" class="text-center py-12">
@@ -117,4 +151,88 @@ onMounted(() => {
       </div>
     </div>
   </div>
+
+  <!-- Modal de Création d'Utilisateur -->
+  <div v-if="showCreateModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-8 relative max-h-[90vh] overflow-y-auto">
+      <button @click="showCreateModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg">✕</button>
+      
+      <h3 class="text-xl font-bold text-slate-900 mb-2">Ajouter un utilisateur</h3>
+      <p class="text-xs text-slate-500 mb-6">Créez un nouveau compte (Administrateur, Formateur ou Étudiant) pour l'institut.</p>
+      
+      <form @submit.prevent="createUser" class="space-y-4">
+        <div>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Nom complet</label>
+          <input v-model="createForm.name" type="text" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white" placeholder="Ex: Jean Martin" />
+          <p v-if="createErrors.name" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.name[0] }}</p>
+        </div>
+
+        <div>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Adresse Email</label>
+          <input v-model="createForm.email" type="email" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white" placeholder="prenom.nom@groupeisi.com" />
+          <p v-if="createErrors.email" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.email[0] }}</p>
+        </div>
+
+        <div>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Rôle</label>
+          <select v-model="createForm.role" class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white">
+            <option value="formateur">Formateur (Enseignant)</option>
+            <option value="apprenant">Apprenant (Étudiant)</option>
+            <option value="admin">Administrateur</option>
+          </select>
+        </div>
+
+        <!-- Paramètres spécifiques si Étudiant -->
+        <div v-if="createForm.role === 'apprenant'" class="bg-slate-50 p-4 rounded-xl space-y-4 border border-slate-100">
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Matricule Étudiant</label>
+            <input v-model="createForm.matricule" type="text" required class="input mt-1 bg-white border-slate-200" placeholder="Ex: ISI-2026-0099" />
+            <p v-if="createErrors.matricule" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.matricule[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Filière</label>
+            <select v-model="createForm.filiere" required class="input mt-1 bg-white border-slate-200">
+              <option value="" disabled>Sélectionnez la filière</option>
+              <option value="Génie Informatique">Génie Informatique</option>
+              <option value="Bases de Données">Bases de Données</option>
+              <option value="Développement">Développement</option>
+              <option value="Réseaux">Réseaux</option>
+              <option value="Sécurité">Sécurité</option>
+            </select>
+            <p v-if="createErrors.filiere" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.filiere[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Niveau d'études</label>
+            <select v-model="createForm.niveau" required class="input mt-1 bg-white border-slate-200">
+              <option value="" disabled>Sélectionnez le niveau</option>
+              <option value="L1">Licence 1 (L1)</option>
+              <option value="L2">Licence 2 (L2)</option>
+              <option value="L3">Licence 3 (L3)</option>
+              <option value="M1">Master 1 (M1)</option>
+              <option value="M2">Master 2 (M2)</option>
+            </select>
+            <p v-if="createErrors.niveau" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.niveau[0] }}</p>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Mot de passe temporaire</label>
+          <input v-model="createForm.password" type="password" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white" placeholder="Min 6 caractères" />
+          <p v-if="createErrors.password" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.password[0] }}</p>
+        </div>
+
+        <div class="flex justify-end gap-3 pt-4">
+          <button type="button" @click="showCreateModal = false" class="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold hover:bg-slate-50 transition">
+            Annuler
+          </button>
+          <button type="submit" :disabled="creating" class="btn btn-primary px-6 py-2 rounded-xl text-sm font-semibold">
+            {{ creating ? 'Création...' : 'Créer l\'utilisateur' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 </template>
+

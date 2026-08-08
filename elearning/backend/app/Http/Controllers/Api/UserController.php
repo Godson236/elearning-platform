@@ -34,4 +34,50 @@ class UserController extends Controller
 
         return response()->json(['message' => 'Utilisateur supprimé avec succès.']);
     }
+
+    /** Crée un nouvel utilisateur (réservé aux admins). */
+    public function store(Request $request)
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'name' => 'required|string|max:255',
+            'email' => [
+                'required',
+                'email',
+                'unique:users,email',
+                'regex:/^[A-Za-z0-9._%+-]+@(groupeisi\.com|isi\.edu\.sn|elearning\.local)$/i'
+            ],
+            'password' => 'required|string|min:6',
+            'role' => 'required|in:admin,formateur,apprenant',
+            'matricule' => 'required_if:role,apprenant|nullable|string|unique:users,matricule',
+            'filiere' => 'required_if:role,apprenant|nullable|string',
+            'niveau' => 'required_if:role,apprenant|nullable|string',
+        ], [
+            'email.regex' => 'L\'adresse e-mail doit être une adresse institutionnelle de l\'ISI (se terminant par @groupeisi.com ou @isi.edu.sn).',
+            'matricule.required_if' => 'Le matricule est obligatoire pour les étudiants.',
+            'matricule.unique' => 'Ce matricule est déjà utilisé.',
+            'filiere.required_if' => 'La filière est obligatoire pour les étudiants.',
+            'niveau.required_if' => 'Le niveau est obligatoire pour les étudiants.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $user = User::create([
+            'name' => $request->name,
+            'email' => $request->email,
+            'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+            'role' => $request->role,
+            'matricule' => $request->role === 'apprenant' ? $request->matricule : null,
+            'filiere' => $request->role === 'apprenant' ? $request->filiere : null,
+            'niveau' => $request->role === 'apprenant' ? $request->niveau : null,
+        ]);
+
+        $user->loadCount(['coursesCreated', 'enrollments']);
+
+        return response()->json($user, 201);
+    }
 }
+

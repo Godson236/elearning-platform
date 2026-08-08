@@ -22,12 +22,14 @@ class AuthController extends Controller
                 'regex:/^[A-Za-z0-9._%+-]+@(groupeisi\.com|isi\.edu\.sn|elearning\.local)$/i'
             ],
             'password' => 'required|string|min:6|confirmed',
-            'role' => 'nullable|in:formateur,apprenant',
+            'role' => 'nullable|in:apprenant',
             'matricule' => 'required_if:role,apprenant|nullable|string|unique:users,matricule',
             'filiere' => 'required_if:role,apprenant|nullable|string',
             'niveau' => 'required_if:role,apprenant|nullable|string',
         ], [
+            'role.in' => 'Seuls les apprenants peuvent s\'inscrire eux-mêmes sur la plateforme.',
             'email.regex' => 'L\'adresse e-mail doit être une adresse institutionnelle de l\'ISI (se terminant par @groupeisi.com ou @isi.edu.sn).',
+
             'matricule.required_if' => 'Le matricule est obligatoire pour les étudiants de l\'institut.',
             'matricule.unique' => 'Ce matricule est déjà utilisé par un autre compte.',
             'filiere.required_if' => 'La filière est obligatoire pour les étudiants.',

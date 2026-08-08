@@ -68,15 +68,8 @@ async function submit() {
           <p v-if="errors.email" class="text-xs text-red-600 mt-1">⚠️ {{ errors.email[0] }}</p>
         </div>
 
-        <div>
-          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Je m'inscris en tant que</label>
-          <select v-model="form.role" class="input mt-1.5 bg-slate-50 border-slate-200 focus:bg-white">
-            <option value="apprenant">Apprenant (Étudiant)</option>
-            <option value="formateur">Formateur (Enseignant)</option>
-          </select>
-        </div>
-
-        <div v-if="form.role === 'apprenant'" class="space-y-4">
+        <!-- Inscription réservée uniquement aux Apprenants. Les Formateurs sont ajoutés par l'Admin. -->
+        <div class="space-y-4">
           <div>
             <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Matricule Étudiant</label>
             <input

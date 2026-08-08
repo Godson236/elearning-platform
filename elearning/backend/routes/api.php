@@ -66,7 +66,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // --- Admin User Management ---
     Route::get('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
+    Route::post('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'store']);
     Route::delete('/admin/users/{user}', [\App\Http\Controllers\Api\UserController::class, 'destroy']);
+
 
     // --- Tableau de bord formateur ---
     Route::prefix('instructor')->group(function () {
