@@ -20,7 +20,9 @@ const routes = [
   { path: '/formateur/cours/nouveau', name: 'course-create', component: () => import('../views/instructor/CourseManage.vue'), meta: { requiresAuth: true, role: 'formateur' } },
   { path: '/formateur/cours/:id', name: 'course-manage', component: () => import('../views/instructor/CourseManage.vue'), props: true, meta: { requiresAuth: true, role: 'formateur' } },
 
+  { path: '/admin', name: 'admin-dashboard', component: () => import('../views/AdminDashboard.vue'), meta: { requiresAuth: true, role: 'admin' } },
   { path: '/admin/utilisateurs', name: 'admin-users', component: () => import('../views/AdminUsers.vue'), meta: { requiresAuth: true, role: 'admin' } },
+
 
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../views/NotFound.vue') },
 ]

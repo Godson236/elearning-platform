@@ -79,5 +79,27 @@ class UserController extends Controller
 
         return response()->json($user, 201);
     }
+
+    /** Statistiques globales de l'application (réservé aux admins). */
+    public function stats(Request $request)
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
+
+        $students_count = User::where('role', 'apprenant')->count();
+        $instructors_count = User::where('role', 'formateur')->count();
+        $courses_count = \App\Models\Course::count();
+        $live_courses_count = \App\Models\Course::where('is_live', true)->count();
+        
+        $recent_users = User::latest()->limit(5)->get();
+
+        return response()->json([
+            'students_count' => $students_count,
+            'instructors_count' => $instructors_count,
+            'courses_count' => $courses_count,
+            'live_courses_count' => $live_courses_count,
+            'recent_users' => $recent_users
+        ]);
+    }
 }
+
 

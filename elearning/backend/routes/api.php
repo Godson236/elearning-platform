@@ -65,9 +65,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('/events', AcademicEventController::class);
 
     // --- Admin User Management ---
+    Route::get('/admin/stats', [\App\Http\Controllers\Api\UserController::class, 'stats']);
     Route::get('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
     Route::post('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'store']);
     Route::delete('/admin/users/{user}', [\App\Http\Controllers\Api\UserController::class, 'destroy']);
+
 
 
     // --- Tableau de bord formateur ---

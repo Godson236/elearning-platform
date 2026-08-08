@@ -19,8 +19,13 @@ async function submit() {
   try {
     const data = await auth.login(form.value)
     toast.success(`Ravi de vous revoir, ${data.user.name} !`)
-    const redirect = route.query.redirect || (data.user.role === 'apprenant' ? '/tableau-de-bord' : '/formateur')
+    const redirect = route.query.redirect || (
+      data.user.role === 'apprenant' 
+        ? '/tableau-de-bord' 
+        : (data.user.role === 'admin' ? '/admin' : '/formateur')
+    )
     router.push(redirect)
+
   } catch (e) {
     errors.value = e.response?.data?.errors || { general: [e.response?.data?.message || 'Erreur de connexion'] }
     toast.error(errors.value.general?.[0] || 'Erreur lors de la connexion.')

@@ -1,0 +1,342 @@
+<script setup>
+import { ref, onMounted } from 'vue'
+import api from '../services/api'
+import { useAuthStore } from '../stores/auth'
+import { useToastStore } from '../stores/toast'
+
+const auth = useAuthStore()
+const toast = useToastStore()
+
+// Données du tableau de bord
+const stats = ref({
+  students_count: 0,
+  instructors_count: 0,
+  courses_count: 0,
+  live_courses_count: 0,
+  recent_users: []
+})
+const users = ref([])
+const loadingStats = ref(true)
+const loadingUsers = ref(true)
+
+// Modal création utilisateur
+const showCreateModal = ref(false)
+const createForm = ref({ name: '', email: '', password: '', role: 'formateur', matricule: '', filiere: '', niveau: '' })
+const createErrors = ref({})
+const creating = ref(false)
+
+async function fetchStats() {
+  try {
+    loadingStats.value = true
+    const { data } = await api.get('/admin/stats')
+    stats.value = data
+    loadingStats.value = false
+  } catch (error) {
+    toast.error("Impossible de charger les statistiques.")
+    loadingStats.value = false
+  }
+}
+
+async function fetchUsers() {
+  try {
+    loadingUsers.value = true
+    const { data } = await api.get('/admin/users')
+    users.value = data
+    loadingUsers.value = false
+  } catch (error) {
+    toast.error("Impossible de charger les utilisateurs.")
+    loadingUsers.value = false
+  }
+}
+
+async function createUser() {
+  creating.value = true
+  createErrors.value = {}
+  try {
+    const { data } = await api.post('/admin/users', createForm.value)
+    users.value.unshift(data)
+    showCreateModal.value = false
+    
+    // Mettre à jour les compteurs de stats localement
+    if (createForm.value.role === 'apprenant') stats.value.students_count++
+    if (createForm.value.role === 'formateur') stats.value.instructors_count++
+    
+    createForm.value = { name: '', email: '', password: '', role: 'formateur', matricule: '', filiere: '', niveau: '' }
+    toast.success("Utilisateur créé avec succès.")
+    fetchStats() // Re-fetch pour rafraîchir la liste récente
+  } catch (error) {
+    createErrors.value = error.response?.data?.errors || {}
+    toast.error("Erreur lors de la création de l'utilisateur.")
+  } finally {
+    creating.value = false
+  }
+}
+
+async function deleteUser(user) {
+  if (user.id === auth.user.id) {
+    toast.error("Vous ne pouvez pas supprimer votre propre compte administrateur.")
+    return
+  }
+  
+  const confirmMsg = `Voulez-vous vraiment supprimer l'utilisateur "${user.name}" (${user.role}) ?`
+  if (!confirm(confirmMsg)) return
+
+  try {
+    await api.delete(`/admin/users/${user.id}`)
+    users.value = users.value.filter(u => u.id !== user.id)
+    toast.success(`L'utilisateur ${user.name} a été supprimé.`)
+    fetchStats() // Rafraîchir les compteurs
+  } catch (error) {
+    toast.error(error.response?.data?.message || "Erreur de suppression.")
+  }
+}
+
+onMounted(() => {
+  if (auth.isAdmin) {
+    fetchStats()
+    fetchUsers()
+  }
+})
+</script>
+
+<template>
+  <div class="max-w-6xl mx-auto px-4 py-8">
+    
+    <!-- En-tête -->
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-8 gap-4">
+      <div>
+        <h1 class="text-3xl font-display font-bold text-slate-900">Console d'Administration</h1>
+        <p class="text-slate-500 mt-1">Supervision globale de l'E-learning et gestion des utilisateurs ISI-SUPTECH.</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <button 
+          @click="showCreateModal = true" 
+          class="px-4 py-2.5 bg-primary-700 text-white rounded-xl shadow hover:bg-primary-800 transition text-sm font-semibold flex items-center gap-2"
+        >
+          ➕ Ajouter un utilisateur
+        </button>
+        <div class="bg-purple-50 text-purple-700 px-4 py-2 rounded-lg text-sm font-semibold border border-purple-100">
+          Super-Admin Actif
+        </div>
+      </div>
+    </div>
+
+    <!-- Section Statistiques Clés -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+      
+      <!-- Stats Étudiants -->
+      <div class="card p-6 border border-slate-100/80 hover:shadow-md transition">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide">Étudiants Inscrits</p>
+            <h3 class="text-3xl font-bold text-slate-900 mt-2">
+              <span v-if="loadingStats" class="animate-pulse">...</span>
+              <span v-else>{{ stats.students_count }}</span>
+            </h3>
+          </div>
+          <div class="h-12 w-12 bg-amber-50 rounded-xl flex items-center justify-center text-2xl">🎓</div>
+        </div>
+      </div>
+
+      <!-- Stats Enseignants -->
+      <div class="card p-6 border border-slate-100/80 hover:shadow-md transition">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide">Corps Enseignant</p>
+            <h3 class="text-3xl font-bold text-slate-900 mt-2">
+              <span v-if="loadingStats" class="animate-pulse">...</span>
+              <span v-else>{{ stats.instructors_count }}</span>
+            </h3>
+          </div>
+          <div class="h-12 w-12 bg-blue-50 rounded-xl flex items-center justify-center text-2xl">👨‍🏫</div>
+        </div>
+      </div>
+
+      <!-- Stats Cours -->
+      <div class="card p-6 border border-slate-100/80 hover:shadow-md transition">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide">Cours Créés</p>
+            <h3 class="text-3xl font-bold text-slate-900 mt-2">
+              <span v-if="loadingStats" class="animate-pulse">...</span>
+              <span v-else>{{ stats.courses_count }}</span>
+            </h3>
+          </div>
+          <div class="h-12 w-12 bg-purple-50 rounded-xl flex items-center justify-center text-2xl">📚</div>
+        </div>
+      </div>
+
+      <!-- Stats Directs -->
+      <div class="card p-6 border border-slate-100/80 hover:shadow-md transition">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide">Classes Virtuelles Actives</p>
+            <h3 class="text-3xl font-bold text-slate-900 mt-2">
+              <span v-if="loadingStats" class="animate-pulse">...</span>
+              <span v-else>{{ stats.live_courses_count }}</span>
+            </h3>
+          </div>
+          <div class="h-12 w-12 bg-rose-50 rounded-xl flex items-center justify-center text-2xl">🔴</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Zone principale : Gestion Utilisateurs -->
+    <div class="bg-white rounded-2xl border border-slate-150 shadow-sm p-6 mb-8">
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Membres de l'Institut</h2>
+          <p class="text-xs text-slate-400">Liste complète de tous les comptes enregistrés sur la plateforme.</p>
+        </div>
+        <button @click="fetchUsers" class="btn btn-outline text-xs !py-1 !px-2.5">🔄 Rafraîchir</button>
+      </div>
+
+      <!-- Chargement -->
+      <div v-if="loadingUsers" class="text-center py-12">
+        <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600 mx-auto"></div>
+        <p class="text-slate-400 mt-3 text-sm">Chargement des comptes...</p>
+      </div>
+
+      <!-- Tableau des utilisateurs -->
+      <div v-else class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              <th class="py-3 px-6">Nom</th>
+              <th class="py-3 px-6">Email</th>
+              <th class="py-3 px-6">Rôle / Structure</th>
+              <th class="py-3 px-6">Activité</th>
+              <th class="py-3 px-6 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 text-sm">
+            <tr v-for="user in users" :key="user.id" class="hover:bg-slate-50/40 transition">
+              <td class="py-4 px-6">
+                <div class="font-semibold text-slate-900">{{ user.name }}</div>
+                <div v-if="user.matricule" class="text-[10px] text-slate-400 mt-0.5">Matricule: {{ user.matricule }}</div>
+              </td>
+              <td class="py-4 px-6 text-slate-500">{{ user.email }}</td>
+              <td class="py-4 px-6">
+                <div class="flex flex-col gap-1 items-start">
+                  <span 
+                    class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
+                    :class="{
+                      'bg-purple-100 text-purple-700': user.role === 'admin',
+                      'bg-blue-100 text-blue-700': user.role === 'formateur',
+                      'bg-amber-100 text-amber-700': user.role === 'apprenant'
+                    }"
+                  >
+                    {{ user.role === 'admin' ? 'Admin' : user.role === 'formateur' ? 'Enseignant' : 'Étudiant' }}
+                  </span>
+                  <span v-if="user.filiere" class="text-[10px] text-slate-400">
+                    📂 {{ user.filiere }} ({{ user.niveau }})
+                  </span>
+                </div>
+              </td>
+              <td class="py-4 px-6 text-slate-500 text-xs">
+                <span v-if="user.role === 'formateur'">📚 {{ user.courses_created_count }} cours créés</span>
+                <span v-else-if="user.role === 'apprenant'">🎓 {{ user.enrollments_count }} inscriptions</span>
+                <span v-else class="text-slate-400">-</span>
+              </td>
+              <td class="py-4 px-6 text-right">
+                <button 
+                  v-if="user.id !== auth.user.id"
+                  @click="deleteUser(user)" 
+                  class="px-2.5 py-1 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition text-xs font-semibold"
+                >
+                  Supprimer
+                </button>
+                <span v-else class="text-xs text-slate-400 italic px-2">Vous</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Modal d'Ajout d'Utilisateur -->
+    <div v-if="showCreateModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-8 relative max-h-[90vh] overflow-y-auto border border-slate-100">
+        <button @click="showCreateModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg">✕</button>
+        
+        <h3 class="text-xl font-bold text-slate-900 mb-1">Ajouter un membre</h3>
+        <p class="text-xs text-slate-400 mb-6">Créez un compte utilisateur pour un enseignant, un étudiant ou un administrateur.</p>
+        
+        <form @submit.prevent="createUser" class="space-y-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Nom complet</label>
+            <input v-model="createForm.name" type="text" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white" placeholder="Ex: M. Jean Ndiaye" />
+            <p v-if="createErrors.name" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.name[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Adresse Email</label>
+            <input v-model="createForm.email" type="email" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white" placeholder="adresse@groupeisi.com" />
+            <p v-if="createErrors.email" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.email[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Rôle de l'utilisateur</label>
+            <select v-model="createForm.role" class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="formateur">Formateur (Enseignant)</option>
+              <option value="apprenant">Apprenant (Étudiant)</option>
+              <option value="admin">Administrateur</option>
+            </select>
+          </div>
+
+          <!-- Champs étudiants -->
+          <div v-if="createForm.role === 'apprenant'" class="bg-slate-50 p-4 rounded-xl space-y-4 border border-slate-200/50">
+            <div>
+              <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Matricule Étudiant</label>
+              <input v-model="createForm.matricule" type="text" required class="input mt-1 bg-white border-slate-200" placeholder="Ex: ISI-2026-0044" />
+              <p v-if="createErrors.matricule" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.matricule[0] }}</p>
+            </div>
+
+            <div>
+              <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Filière d'études</label>
+              <select v-model="createForm.filiere" required class="input mt-1 bg-white border-slate-200">
+                <option value="" disabled>Sélectionnez la filière</option>
+                <option value="Génie Informatique">Génie Informatique</option>
+                <option value="Bases de Données">Bases de Données</option>
+                <option value="Développement">Développement</option>
+                <option value="Réseaux">Réseaux</option>
+                <option value="Sécurité">Sécurité</option>
+              </select>
+              <p v-if="createErrors.filiere" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.filiere[0] }}</p>
+            </div>
+
+            <div>
+              <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Niveau d'études académique</label>
+              <select v-model="createForm.niveau" required class="input mt-1 bg-white border-slate-200">
+                <option value="" disabled>Sélectionnez le niveau</option>
+                <option value="L1">Licence 1 (L1)</option>
+                <option value="L2">Licence 2 (L2)</option>
+                <option value="L3">Licence 3 (L3)</option>
+                <option value="M1">Master 1 (M1)</option>
+                <option value="M2">Master 2 (M2)</option>
+              </select>
+              <p v-if="createErrors.niveau" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.niveau[0] }}</p>
+            </div>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Mot de passe d'accès</label>
+            <input v-model="createForm.password" type="password" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white" placeholder="Minimum 6 caractères" />
+            <p v-if="createErrors.password" class="text-xs text-red-600 mt-1">⚠️ {{ createErrors.password[0] }}</p>
+          </div>
+
+          <div class="flex justify-end gap-3 pt-4">
+            <button type="button" @click="showCreateModal = false" class="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold hover:bg-slate-50 transition">
+              Annuler
+            </button>
+            <button type="submit" :disabled="creating" class="btn btn-primary px-6 py-2 rounded-xl text-sm font-semibold">
+              {{ creating ? 'Création...' : 'Créer le membre' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  </div>
+</template>

@@ -26,9 +26,10 @@ async function handleLogout() {
           <RouterLink v-if="auth.isApprenant" to="/badges" class="hover:text-accent-400 transition">Badges</RouterLink>
           <RouterLink v-if="auth.isApprenant" to="/certificats" class="hover:text-accent-400 transition">Certificats</RouterLink>
           <RouterLink to="/calendrier" class="hover:text-accent-400 transition">Calendrier</RouterLink>
-          <RouterLink v-if="auth.canManageCourses" to="/formateur" class="hover:text-accent-400 transition">Espace formateur</RouterLink>
-          <RouterLink v-if="auth.isAdmin" to="/admin/utilisateurs" class="hover:text-accent-400 transition">Utilisateurs</RouterLink>
+          <RouterLink v-if="auth.isFormateur" to="/formateur" class="hover:text-accent-400 transition">Espace formateur</RouterLink>
+          <RouterLink v-if="auth.isAdmin" to="/admin" class="hover:text-accent-400 transition font-semibold text-accent-400">Espace admin</RouterLink>
         </template>
+
       </div>
 
       <div class="flex items-center gap-3">
