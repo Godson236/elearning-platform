@@ -11,6 +11,10 @@ const overview = ref(null)
 const courseStats = ref([])
 const difficulties = ref([])
 const inactiveStudents = ref([])
+const examReviews = ref([])
+const openGrades = ref({}) // { [attemptId]: { [answerId]: number } }
+const reviewNotes = ref({}) // { [attemptId]: string }
+const reviewingId = ref(null)
 const loading = ref(true)
 const toast = useToastStore()
 
@@ -69,17 +73,30 @@ const completionChartData = ref({ labels: [], datasets: [] })
 
 async function load() {
   loading.value = true
-  const [ov, stats, diff, inactive] = await Promise.all([
+  const [ov, stats, diff, inactive, reviews] = await Promise.all([
     api.get('/instructor/overview'),
     api.get('/instructor/course-stats'),
     api.get('/instructor/difficulties'),
     api.get('/instructor/inactive-students'),
+    api.get('/instructor/exam-reviews').catch(() => ({ data: [] })),
   ])
 
   overview.value = ov.data
   courseStats.value = stats.data
   difficulties.value = diff.data
   inactiveStudents.value = inactive.data
+  examReviews.value = reviews.data || []
+
+  // Initialiser les notes de questions ouvertes
+  for (const att of examReviews.value) {
+    openGrades.value[att.id] = {}
+    for (const ans of att.answers || []) {
+      if (ans.question?.type === 'open') {
+        openGrades.value[att.id][ans.id] = ans.points_awarded ?? Math.ceil((ans.question.points || 0) / 2)
+      }
+    }
+    reviewNotes.value[att.id] = att.teacher_note || ''
+  }
 
   scoreChartData.value = {
     labels: courseStats.value.map((c) => c.title),
@@ -106,6 +123,33 @@ async function load() {
   }
 
   loading.value = false
+}
+
+async function submitExamReview(attempt, decision) {
+  if (decision === 'zero' && !confirm(`Confirmer la note de 0% pour ${attempt.user?.name} ?`)) {
+    return
+  }
+  reviewingId.value = attempt.id
+  try {
+    const { data } = await api.post(`/instructor/exam-reviews/${attempt.id}`, {
+      decision,
+      open_grades: openGrades.value[attempt.id] || {},
+      teacher_note: reviewNotes.value[attempt.id] || null,
+    })
+    examReviews.value = examReviews.value.filter((a) => a.id !== attempt.id)
+    toast.success(data.message || 'Décision enregistrée.')
+    // Rafraîchir les stats après validation
+    const [ov, stats] = await Promise.all([
+      api.get('/instructor/overview'),
+      api.get('/instructor/course-stats'),
+    ])
+    overview.value = ov.data
+    courseStats.value = stats.data
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'Erreur lors de la validation de la copie.')
+  } finally {
+    reviewingId.value = null
+  }
 }
 
 const chartOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
@@ -145,6 +189,89 @@ onMounted(load)
             {{ overview.inactive_students_count }}
           </div>
           <div class="text-xs text-slate-500 mt-1">Apprenants inactifs (+3j)</div>
+        </div>
+      </div>
+
+      <!-- Copies d'examen à vérifier / corriger -->
+      <div v-if="examReviews.length > 0" class="card mb-8 border-2 border-rose-200 bg-rose-50/30">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="font-bold text-rose-900 text-lg flex items-center gap-2">
+              <span>🛡️</span> Copies d'examen à vérifier / corriger ({{ examReviews.length }})
+            </h2>
+            <p class="text-xs text-rose-700">Copies envoyées automatiquement après 3 sorties ou contenant des questions ouvertes. Aucun 0 n'est appliqué sans votre décision.</p>
+          </div>
+        </div>
+
+        <div class="space-y-4">
+          <div v-for="att in examReviews" :key="att.id" class="bg-white rounded-2xl border border-rose-100 p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p class="font-bold text-slate-900">{{ att.user?.name }} <span class="text-xs font-normal text-slate-400">({{ att.user?.email }})</span></p>
+                <p class="text-xs text-slate-500 mt-0.5">{{ att.quiz?.module?.course?.title }} · <strong>{{ att.quiz?.title }}</strong></p>
+              </div>
+              <div class="flex flex-wrap gap-2 text-[10px] font-bold">
+                <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                  QCM auto : {{ att.score }} / {{ att.total_points }} pts
+                </span>
+                <span
+                  class="px-2.5 py-1 rounded-full"
+                  :class="att.tab_switch_count >= (att.quiz?.max_tab_switches || 3) ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'"
+                >
+                  Sorties : {{ att.tab_switch_count }} / {{ att.quiz?.max_tab_switches || 3 }}
+                </span>
+                <span v-if="att.auto_submitted" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                  Envoi automatique
+                </span>
+                <span v-if="att.camera_consented" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                  Caméra consentie (Loi 2008-12)
+                </span>
+              </div>
+            </div>
+
+            <!-- Questions ouvertes à noter -->
+            <div v-for="ans in att.answers.filter(a => a.question?.type === 'open')" :key="ans.id" class="bg-purple-50/50 border border-purple-100 rounded-xl p-4 space-y-2">
+              <p class="text-xs font-bold text-purple-900">✍️ {{ ans.question?.question_text }} ({{ ans.question?.points }} pts)</p>
+              <p class="text-xs text-slate-700 bg-white border border-purple-100 rounded-lg p-3 whitespace-pre-wrap">
+                {{ ans.open_answer || '(Aucune réponse saisie)' }}
+              </p>
+              <div class="flex items-center gap-2 text-xs">
+                <label class="font-semibold text-purple-900">Note attribuée :</label>
+                <input
+                  v-model.number="openGrades[att.id][ans.id]"
+                  type="number"
+                  min="0"
+                  :max="ans.question?.points"
+                  class="input w-20 text-xs py-1"
+                />
+                <span class="text-slate-500">/ {{ ans.question?.points }} pts</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3 pt-2 border-t border-slate-100">
+              <input
+                v-model="reviewNotes[att.id]"
+                class="input text-xs flex-1"
+                placeholder="Commentaire de l'enseignant (optionnel)..."
+              />
+              <div class="flex gap-2 shrink-0">
+                <button
+                  @click="submitExamReview(att, 'approve')"
+                  :disabled="reviewingId === att.id"
+                  class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition"
+                >
+                  ✅ Valider la note
+                </button>
+                <button
+                  @click="submitExamReview(att, 'zero')"
+                  :disabled="reviewingId === att.id"
+                  class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition"
+                >
+                  ⛔ Mettre 0
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 

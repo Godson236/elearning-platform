@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Question extends Model
 {
-    protected $fillable = ['quiz_id', 'question_text', 'points', 'order'];
+    protected $fillable = ['quiz_id', 'question_text', 'type', 'points', 'order'];
 
     public function quiz()
     {

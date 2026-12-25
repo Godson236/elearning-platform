@@ -208,4 +208,119 @@ class DashboardController extends Controller
 
         return response()->json($intervention, 201);
     }
+
+    /** Liste des copies d'examen à vérifier / corriger (3 sorties ou questions ouvertes). */
+    public function examReviews(Request $request)
+    {
+        $teacher = $request->user();
+        abort_unless($teacher->isFormateur() || $teacher->isAdmin(), 403);
+
+        $courseIds = $teacher->isAdmin()
+            ? Course::pluck('id')
+            : Course::where('formateur_id', $teacher->id)->pluck('id');
+
+        $moduleIds = \App\Models\Module::whereIn('course_id', $courseIds)->pluck('id');
+        $quizIds = \App\Models\Quiz::whereIn('module_id', $moduleIds)->pluck('id');
+
+        $query = QuizAttempt::with([
+            'user:id,name,email,matricule',
+            'quiz:id,title,module_id,passing_score,is_exam,max_tab_switches',
+            'quiz.module:id,title,course_id',
+            'quiz.module.course:id,title',
+            'answers.question:id,question_text,type,points',
+            'answers.answer:id,answer_text,is_correct',
+        ])
+            ->whereIn('quiz_id', $quizIds)
+            ->whereNotNull('finished_at');
+
+        if (! $request->boolean('all')) {
+            $query->where('review_status', 'pending_review');
+        } else {
+            $query->whereIn('review_status', ['pending_review', 'approved', 'rejected_zero']);
+        }
+
+        return response()->json($query->latest('finished_at')->get());
+    }
+
+    /** Permet au formateur de valider/noter les questions ouvertes ou d'attribuer 0 après vérification. */
+    public function reviewExamAttempt(Request $request, QuizAttempt $attempt, \App\Services\GamificationService $gamification)
+    {
+        $teacher = $request->user();
+        $course = $attempt->quiz->module->course;
+        abort_unless($teacher->isAdmin() || $course->formateur_id === $teacher->id, 403);
+
+        $data = $request->validate([
+            'decision' => 'required|in:approve,zero',
+            'open_grades' => 'nullable|array',
+            'open_grades.*' => 'nullable|numeric|min:0',
+            'teacher_note' => 'nullable|string|max:1000',
+        ]);
+
+        $attempt->load('answers.question', 'quiz', 'user');
+
+        if ($data['decision'] === 'zero') {
+            $attempt->update([
+                'score' => 0,
+                'score_percent' => 0,
+                'passed' => false,
+                'review_status' => 'rejected_zero',
+                'teacher_note' => $data['teacher_note'] ?? 'Fraude confirmée après vérification de la copie.',
+                'reviewed_at' => now(),
+                'reviewed_by' => $teacher->id,
+            ]);
+
+            return response()->json([
+                'message' => "La copie de {$attempt->user->name} a été invalidée (note : 0%).",
+                'attempt' => $attempt->fresh(),
+            ]);
+        }
+
+        // Validation / correction des questions ouvertes + cumul QCM
+        $openGrades = $data['open_grades'] ?? [];
+        $score = 0;
+        $totalPoints = $attempt->answers->sum(fn ($ans) => (int) ($ans->question?->points ?? 0));
+
+        foreach ($attempt->answers as $ans) {
+            $maxPts = (int) ($ans->question?->points ?? 0);
+            if ($ans->question?->type === 'open') {
+                $awarded = array_key_exists($ans->id, $openGrades)
+                    ? (int) min($maxPts, max(0, round((float) $openGrades[$ans->id])))
+                    : (int) ($ans->points_awarded ?? 0);
+
+                $ans->update([
+                    'points_awarded' => $awarded,
+                    'is_correct' => $awarded >= max(1, (int) ceil($maxPts / 2)),
+                ]);
+                $score += $awarded;
+            } else {
+                $pts = $ans->is_correct ? $maxPts : 0;
+                $score += $pts;
+            }
+        }
+
+        $percent = $totalPoints > 0 ? (int) round(($score / $totalPoints) * 100) : 0;
+        $passed = $percent >= $attempt->quiz->passing_score;
+
+        $attempt->update([
+            'score' => $score,
+            'total_points' => $totalPoints,
+            'score_percent' => $percent,
+            'passed' => $passed,
+            'review_status' => 'approved',
+            'teacher_note' => $data['teacher_note'] ?? null,
+            'reviewed_at' => now(),
+            'reviewed_by' => $teacher->id,
+        ]);
+
+        if ($passed) {
+            $gamification->awardPoints($attempt->user, max(10, (int) round($percent / 2)));
+        }
+
+        $gamification->recalculateProgress($attempt->user, $course);
+
+        return response()->json([
+            'message' => "La copie de {$attempt->user->name} a été validée ({$percent}%).",
+            'attempt' => $attempt->fresh(['answers.question', 'user']),
+        ]);
+    }
 }

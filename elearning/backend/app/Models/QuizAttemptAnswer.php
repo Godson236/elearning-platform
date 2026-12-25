@@ -6,11 +6,17 @@ use Illuminate\Database\Eloquent\Model;
 
 class QuizAttemptAnswer extends Model
 {
-    protected $fillable = ['quiz_attempt_id', 'question_id', 'answer_id', 'is_correct'];
+    protected $fillable = [
+        'quiz_attempt_id', 'question_id', 'answer_id', 'open_answer',
+        'is_correct', 'points_awarded', 'teacher_comment',
+    ];
 
     protected function casts(): array
     {
-        return ['is_correct' => 'boolean'];
+        return [
+            'is_correct' => 'boolean',
+            'points_awarded' => 'integer',
+        ];
     }
 
     public function question()

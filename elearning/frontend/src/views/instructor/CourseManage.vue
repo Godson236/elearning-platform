@@ -100,9 +100,9 @@ async function addModule() {
     const { data } = await api.post(`/courses/${courseId.value}/modules`, { title: newModuleTitle.value })
     course.value.modules.push({ ...data, lessons: [], quizzes: [] })
     newModuleTitle.value = ''
-    toast.success("Module ajouté !")
+    toast.success("Chapitre ajouté !")
   } catch (e) {
-    toast.error("Erreur lors de la création du module.")
+    toast.error("Erreur lors de la création du chapitre.")
   }
 }
 
@@ -170,8 +170,17 @@ const editingQuizId = ref({})
 function startEditQuiz(quiz, moduleId) {
   showQuizForm.value[moduleId] = true
   editingQuizId.value[moduleId] = quiz.id
-  // Dupliquer récursivement le quiz pour éviter de modifier l'état directement avant sauvegarde
-  quizBuilder.value[moduleId] = JSON.parse(JSON.stringify(quiz))
+  const copy = JSON.parse(JSON.stringify(quiz))
+  copy.is_exam = !!copy.is_exam
+  copy.allow_camera_check = copy.allow_camera_check !== false
+  copy.max_tab_switches = copy.max_tab_switches || 3
+  copy.time_limit_minutes = copy.time_limit_minutes || 15
+  copy.questions = (copy.questions || []).map((q) => ({
+    ...q,
+    type: q.type || 'mcq',
+    answers: q.answers || [],
+  }))
+  quizBuilder.value[moduleId] = copy
 }
 
 function cancelEditQuiz(moduleId) {
@@ -184,14 +193,17 @@ function initQuizBuilder(moduleId) {
   editingQuizId.value[moduleId] = null
   quizBuilder.value[moduleId] = {
     title: '', description: '', passing_score: 60,
-    questions: [{ question_text: '', points: 1, answers: [{ answer_text: '', is_correct: true }, { answer_text: '', is_correct: false }] }],
+    time_limit_minutes: 15, is_exam: false, max_tab_switches: 3, allow_camera_check: true,
+    questions: [{ question_text: '', type: 'mcq', points: 2, answers: [{ answer_text: '', is_correct: true }, { answer_text: '', is_correct: false }] }],
   }
 }
 
-function addQuestion(moduleId) {
+function addQuestion(moduleId, type = 'mcq') {
   quizBuilder.value[moduleId].questions.push({
-    question_text: '', points: 1,
-    answers: [{ answer_text: '', is_correct: true }, { answer_text: '', is_correct: false }],
+    question_text: '',
+    type,
+    points: type === 'open' ? 5 : 2,
+    answers: type === 'mcq' ? [{ answer_text: '', is_correct: true }, { answer_text: '', is_correct: false }] : [],
   })
 }
 
@@ -234,13 +246,13 @@ async function deleteCourse() {
 }
 
 async function deleteModule(moduleId) {
-  if (!confirm("Voulez-vous vraiment supprimer ce module ?")) return
+  if (!confirm("Voulez-vous vraiment supprimer ce chapitre ?")) return
   try {
     await api.delete(`/modules/${moduleId}`)
     course.value.modules = course.value.modules.filter((m) => m.id !== moduleId)
-    toast.success("Module supprimé.")
+    toast.success("Chapitre supprimé.")
   } catch (e) {
-    toast.error("Erreur lors de la suppression du module.")
+    toast.error("Erreur lors de la suppression du chapitre.")
   }
 }
 
@@ -359,18 +371,18 @@ onMounted(load)
 
       <template v-if="!isNew">
         <div class="card mb-8">
-          <h2 class="font-semibold mb-4">Ajouter un module</h2>
+          <h2 class="font-semibold mb-4">Ajouter un chapitre</h2>
           <div class="flex gap-2">
-            <input v-model="newModuleTitle" placeholder="Titre du module" class="input" @keyup.enter="addModule" />
+            <input v-model="newModuleTitle" placeholder="Ex : Chapitre 1 : Introduction et objectifs" class="input" @keyup.enter="addModule" />
             <button @click="addModule" class="btn btn-primary shrink-0">Ajouter</button>
           </div>
         </div>
 
         <div v-for="mod in course.modules" :key="mod.id" class="card mb-6">
           <div class="flex justify-between items-center mb-3">
-            <h3 class="font-semibold text-primary-900">{{ mod.title }}</h3>
+            <h3 class="font-semibold text-primary-900">📑 {{ mod.title }}</h3>
             <button @click="deleteModule(mod.id)" class="text-red-600 hover:text-red-800 text-xs font-medium transition">
-              🗑️ Supprimer le module
+              🗑️ Supprimer le chapitre
             </button>
           </div>
 
@@ -385,11 +397,13 @@ onMounted(load)
               </button>
             </li>
             <li v-for="q in mod.quizzes" :key="'q'+q.id" class="py-2 text-sm flex justify-between items-center">
-              <span class="flex items-center gap-2">
-                <span>📝 {{ q.title }} (quiz)</span>
-                <button @click="startEditQuiz(q, mod.id)" class="text-blue-600 hover:text-blue-800 text-xs font-semibold" title="Modifier le quiz">✏️ Modifier</button>
+              <span class="flex items-center gap-2 flex-wrap">
+                <span>{{ q.is_exam ? '🛡️' : '📝' }} {{ q.title }}</span>
+                <span v-if="q.is_exam" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">Examen surveillé</span>
+                <span v-else class="text-xs text-slate-400">(quiz)</span>
+                <button @click="startEditQuiz(q, mod.id)" class="text-blue-600 hover:text-blue-800 text-xs font-semibold" title="Modifier">✏️ Modifier</button>
               </span>
-              <button @click="deleteQuiz(q.id, mod.id)" class="text-red-600 hover:text-red-800 transition ml-2" title="Supprimer le quiz">
+              <button @click="deleteQuiz(q.id, mod.id)" class="text-red-600 hover:text-red-800 transition ml-2" title="Supprimer">
                 🗑️
               </button>
             </li>
@@ -436,32 +450,71 @@ onMounted(load)
             </div>
           </div>
 
-          <!-- Formulaire quiz -->
+          <!-- Formulaire quiz / examen surveillé -->
           <div v-if="!showQuizForm[mod.id]">
-            <button @click="initQuizBuilder(mod.id)" class="btn btn-outline text-sm">+ Ajouter un quiz</button>
+            <button @click="initQuizBuilder(mod.id)" class="btn btn-outline text-sm">+ Ajouter un quiz / examen surveillé</button>
           </div>
 
-          <div v-else class="bg-accent-400/5 rounded-lg p-4 space-y-4">
-            <input v-model="quizBuilder[mod.id].title" placeholder="Titre du quiz" class="input" />
-            <textarea v-model="quizBuilder[mod.id].description" placeholder="Description" rows="2" class="input"></textarea>
-            <div>
-              <label class="text-sm font-medium">Score minimum de réussite (%)</label>
-              <input v-model.number="quizBuilder[mod.id].passing_score" type="number" class="input mt-1" />
-            </div>
+          <div v-else class="bg-accent-400/5 rounded-lg p-4 space-y-4 border border-slate-200">
+            <input v-model="quizBuilder[mod.id].title" placeholder="Titre du quiz ou examen" class="input" />
+            <textarea v-model="quizBuilder[mod.id].description" placeholder="Consignes et description" rows="2" class="input"></textarea>
 
-            <div v-for="(q, qi) in quizBuilder[mod.id].questions" :key="qi" class="border border-slate-200 rounded-lg p-3">
-              <input v-model="q.question_text" placeholder="Intitulé de la question" class="input mb-2" />
-              <div v-for="(a, ai) in q.answers" :key="ai" class="flex items-center gap-2 mb-1">
-                <input type="radio" :name="'correct-'+mod.id+'-'+qi" :checked="a.is_correct" @change="q.answers.forEach((x,idx)=>x.is_correct = idx===ai)" />
-                <input v-model="a.answer_text" placeholder="Texte de la réponse" class="input" />
+            <div class="grid sm:grid-cols-3 gap-3">
+              <div>
+                <label class="text-xs font-semibold text-slate-600">Score minimum (%)</label>
+                <input v-model.number="quizBuilder[mod.id].passing_score" type="number" class="input mt-1" />
               </div>
-              <button @click="addAnswer(mod.id, qi)" class="text-xs text-primary-700">+ Ajouter une réponse</button>
+              <div>
+                <label class="text-xs font-semibold text-slate-600">Durée serveur (min)</label>
+                <input v-model.number="quizBuilder[mod.id].time_limit_minutes" type="number" min="1" class="input mt-1" />
+              </div>
+              <div>
+                <label class="text-xs font-semibold text-slate-600">Sorties max</label>
+                <input v-model.number="quizBuilder[mod.id].max_tab_switches" type="number" min="1" max="10" class="input mt-1" />
+              </div>
             </div>
 
-            <button @click="addQuestion(mod.id)" class="btn btn-outline text-sm">+ Ajouter une question</button>
+            <div class="flex flex-wrap gap-4 bg-white p-3 rounded-lg border border-slate-200 text-xs">
+              <label class="flex items-center gap-2 font-semibold text-rose-700 cursor-pointer">
+                <input type="checkbox" v-model="quizBuilder[mod.id].is_exam" />
+                🛡️ Mode Examen surveillé (plein écran, 3 avertissements, chrono serveur)
+              </label>
+              <label v-if="quizBuilder[mod.id].is_exam" class="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                <input type="checkbox" v-model="quizBuilder[mod.id].allow_camera_check" />
+                📷 Aperçu caméra local optionnel (Loi 2008-12)
+              </label>
+            </div>
+
+            <div v-for="(q, qi) in quizBuilder[mod.id].questions" :key="qi" class="border border-slate-200 bg-white rounded-lg p-3 space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <select v-model="q.type" class="input w-auto text-xs">
+                  <option value="mcq">QCM (correction auto)</option>
+                  <option value="open">Question ouverte (correction prof)</option>
+                </select>
+                <input v-model.number="q.points" type="number" min="1" class="input w-24 text-xs" placeholder="Points" />
+                <button type="button" @click="quizBuilder[mod.id].questions.splice(qi, 1)" class="ml-auto text-xs text-red-600 hover:underline">Supprimer</button>
+              </div>
+              <input v-model="q.question_text" placeholder="Intitulé de la question" class="input" />
+
+              <template v-if="q.type !== 'open'">
+                <div v-for="(a, ai) in q.answers" :key="ai" class="flex items-center gap-2 mb-1">
+                  <input type="radio" :name="'correct-'+mod.id+'-'+qi" :checked="a.is_correct" @change="q.answers.forEach((x,idx)=>x.is_correct = idx===ai)" />
+                  <input v-model="a.answer_text" placeholder="Texte de la réponse" class="input" />
+                </div>
+                <button type="button" @click="addAnswer(mod.id, qi)" class="text-xs text-primary-700">+ Ajouter une réponse</button>
+              </template>
+              <p v-else class="text-[11px] text-purple-700 bg-purple-50 border border-purple-100 rounded p-2">
+                ✍️ Cette question ouverte sera corrigée manuellement depuis votre tableau de bord formateur.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button type="button" @click="addQuestion(mod.id, 'mcq')" class="btn btn-outline text-xs">+ Question QCM</button>
+              <button type="button" @click="addQuestion(mod.id, 'open')" class="btn btn-outline text-xs border-purple-200 text-purple-700">+ Question ouverte</button>
+            </div>
             <div class="flex gap-2">
               <button @click="saveQuiz(mod.id)" class="btn btn-primary text-sm">
-                {{ editingQuizId[mod.id] ? 'Enregistrer les modifications' : 'Enregistrer le quiz' }}
+                {{ editingQuizId[mod.id] ? 'Enregistrer les modifications' : 'Enregistrer' }}
               </button>
               <button @click="cancelEditQuiz(mod.id)" class="btn btn-outline text-sm">Annuler</button>
             </div>

@@ -207,31 +207,63 @@ class GamificationService
         return $newlyEarned;
     }
 
-    /** Recalcule la progression (%) d'un apprenant sur un cours à partir des leçons terminées. */
+    /** Calcule le pourcentage de complétion sur TOUT le cours (règle RG6 du certificat). */
+    public function computeFullCourseProgress(User $user, Course $course): int
+    {
+        $allLessonIds = Lesson::whereIn('module_id', $course->modules()->pluck('id'))->pluck('id');
+        $total = $allLessonIds->count();
+        if ($total === 0) {
+            return 0;
+        }
+
+        $done = \App\Models\LessonCompletion::where('user_id', $user->id)
+            ->whereIn('lesson_id', $allLessonIds)
+            ->count();
+
+        return (int) round(($done / $total) * 100);
+    }
+
+    /**
+     * Recalcule la progression (%) d'un apprenant sur les chapitres choisis.
+     * Règle RG6 : le certificat officiel et la complétion totale du cours exigent
+     * impérativement 100 % de TOUS les chapitres (modules) du cours.
+     */
     public function recalculateProgress(User $user, Course $course): Enrollment
     {
         $enrollment = Enrollment::firstOrCreate(
             ['user_id' => $user->id, 'course_id' => $course->id],
-            ['progress_percent' => 0]
+            ['progress_percent' => 0, 'all_modules' => true]
         );
 
-        $lessonIds = Lesson::whereIn('module_id', $course->modules()->pluck('id'))->pluck('id');
-        $total = $lessonIds->count();
+        $allModuleIds = $course->modules()->pluck('id');
+        $selectedModuleIds = $enrollment->all_modules
+            ? $allModuleIds
+            : $enrollment->selectedModules()->pluck('modules.id');
 
-        if ($total === 0) {
-            return $enrollment;
+        // Sécurité : si aucun chapitre sélectionné, retomber sur tous les chapitres
+        if ($selectedModuleIds->isEmpty()) {
+            $selectedModuleIds = $allModuleIds;
         }
 
-        $done = \App\Models\LessonCompletion::where('user_id', $user->id)
-            ->whereIn('lesson_id', $lessonIds)
-            ->count();
+        $selectedLessonIds = Lesson::whereIn('module_id', $selectedModuleIds)->pluck('id');
+        $selectedTotal = $selectedLessonIds->count();
 
-        $percent = (int) round(($done / $total) * 100);
+        if ($selectedTotal > 0) {
+            $selectedDone = \App\Models\LessonCompletion::where('user_id', $user->id)
+                ->whereIn('lesson_id', $selectedLessonIds)
+                ->count();
+            $enrollment->progress_percent = (int) round(($selectedDone / $selectedTotal) * 100);
+        } else {
+            $enrollment->progress_percent = 0;
+        }
 
-        $enrollment->progress_percent = $percent;
         $enrollment->last_activity_at = now();
 
-        if ($percent >= 100 && ! $enrollment->completed_at) {
+        // Règle RG6 : le certificat exige 100 % de TOUS les chapitres du cours complet
+        $fullCoursePercent = $this->computeFullCourseProgress($user, $course);
+        $enrolledFullCourse = $enrollment->all_modules || $selectedModuleIds->count() >= $allModuleIds->count();
+
+        if ($enrolledFullCourse && $fullCoursePercent >= 100 && ! $enrollment->completed_at) {
             $enrollment->completed_at = now();
             $this->awardPoints($user, $course->points_reward);
             $this->issueCertificate($user, $course);

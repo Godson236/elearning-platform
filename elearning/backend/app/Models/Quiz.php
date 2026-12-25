@@ -6,7 +6,20 @@ use Illuminate\Database\Eloquent\Model;
 
 class Quiz extends Model
 {
-    protected $fillable = ['module_id', 'title', 'description', 'passing_score', 'time_limit_minutes'];
+    protected $fillable = [
+        'module_id', 'title', 'description', 'passing_score', 'time_limit_minutes',
+        'is_exam', 'max_tab_switches', 'allow_camera_check',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'is_exam' => 'boolean',
+            'allow_camera_check' => 'boolean',
+            'max_tab_switches' => 'integer',
+            'time_limit_minutes' => 'integer',
+        ];
+    }
 
     protected static function booted()
     {

@@ -38,6 +38,15 @@ onMounted(load)
   <div v-else-if="lesson" class="max-w-3xl mx-auto px-4 py-10">
     <button @click="backToCourse" class="text-sm text-primary-700 mb-4">← Retour au cours</button>
 
+    <div class="flex flex-wrap items-center gap-2 mb-2">
+      <span v-if="lesson.module?.title" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary-50 text-primary-700 border border-primary-100">
+        📑 {{ lesson.module.title }}
+      </span>
+      <span v-if="lesson.duration_minutes" class="text-xs text-slate-400">
+        ⏱️ {{ lesson.duration_minutes }} min
+      </span>
+    </div>
+
     <h1 class="text-2xl font-display font-bold text-primary-900 mb-4">{{ lesson.title }}</h1>
 
     <div v-if="lesson.video_url" class="mb-6 aspect-video bg-black rounded-lg overflow-hidden">

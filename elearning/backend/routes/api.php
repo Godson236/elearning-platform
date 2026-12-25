@@ -50,11 +50,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/quizzes/{quiz}', [QuizController::class, 'show']);
         Route::put('/quizzes/{quiz}', [QuizController::class, 'update']);
         Route::delete('/quizzes/{quiz}', [QuizController::class, 'destroy']);
+        Route::post('/quizzes/{quiz}/start', [QuizController::class, 'startAttempt']);
+        Route::post('/quiz-attempts/{attempt}/tab-switch', [QuizController::class, 'recordTabSwitch']);
         Route::post('/quizzes/{quiz}/submit', [QuizController::class, 'submit']);
 
         // --- Inscriptions / progression apprenant ---
         Route::get('/my-courses', [EnrollmentController::class, 'myCourses']);
         Route::post('/courses/{course}/enroll', [EnrollmentController::class, 'enroll']);
+        Route::put('/courses/{course}/enrollment-modules', [EnrollmentController::class, 'updateModules']);
         Route::get('/courses/{course}/progress', [EnrollmentController::class, 'progress']);
 
         // --- Gamification ---
@@ -83,6 +86,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/inactive-students', [DashboardController::class, 'inactiveStudents']);
             Route::get('/courses/{course}/students', [DashboardController::class, 'courseStudents']);
             Route::post('/interventions', [DashboardController::class, 'storeIntervention']);
+            Route::get('/exam-reviews', [DashboardController::class, 'examReviews']);
+            Route::post('/exam-reviews/{attempt}', [DashboardController::class, 'reviewExamAttempt']);
         });
     });
 });
