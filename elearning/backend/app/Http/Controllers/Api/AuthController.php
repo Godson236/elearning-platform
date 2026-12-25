@@ -90,6 +90,7 @@ class AuthController extends Controller
 
         if ($user->isApproved()) {
             $gamification->logActivity($user, 'login', 'Connexion réussie');
+            $gamification->checkBadges($user->fresh());
         }
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -107,7 +108,7 @@ class AuthController extends Controller
         return response()->json(['message' => 'Déconnecté avec succès.']);
     }
 
-    public function me(Request $request)
+    public function me(Request $request, GamificationService $gamification)
     {
         $user = $request->user()->loadCount(['enrollments', 'certificates']);
         $user->load('badges');
@@ -115,6 +116,12 @@ class AuthController extends Controller
         $avgScore = \App\Models\QuizAttempt::where('user_id', $user->id)->avg('score_percent');
         $user->average_quiz_score = $avgScore !== null ? round($avgScore, 1) : null;
         $user->quiz_attempts_count = \App\Models\QuizAttempt::where('user_id', $user->id)->count();
+
+        // Métriques de gamification (niveau XP, série active, progression badges)
+        $user->level = $gamification->computeLevel((int) $user->points);
+        $user->streak_days = $gamification->computeStreak($user);
+        $user->next_badge = $gamification->computeNextBadgeProgress($user);
+        $user->badges_progress = $gamification->computeAllBadgeProgress($user);
 
         return response()->json($user);
     }

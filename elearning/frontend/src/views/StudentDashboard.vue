@@ -183,12 +183,21 @@ onMounted(async () => {
       </div>
 
       <!-- Cartes de stats -->
-      <div class="grid sm:grid-cols-3 gap-4 mb-8">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div class="card flex items-center gap-3">
-          <span class="text-3xl">✨</span>
+          <span class="text-3xl">{{ auth.user?.level?.icon || '✨' }}</span>
           <div>
-            <div class="text-2xl font-bold text-primary-900">{{ auth.user?.points || 0 }}</div>
-            <div class="text-xs text-slate-500">Points cumulés</div>
+            <div class="text-2xl font-bold text-primary-900">{{ auth.user?.points || 0 }} XP</div>
+            <div class="text-xs text-slate-500">Niveau {{ auth.user?.level?.name || 'Débutant' }}</div>
+          </div>
+        </div>
+        <div class="card flex items-center gap-3">
+          <span class="text-3xl">🔥</span>
+          <div>
+            <div class="text-2xl font-bold text-primary-900">{{ auth.user?.streak_days || 0 }} j</div>
+            <div class="text-xs text-slate-500">
+              {{ (auth.user?.streak_days || 0) > 1 ? `${auth.user.streak_days} jours d'affilée` : (auth.user?.streak_days === 1 ? '1 jour actif' : 'Aucune série') }}
+            </div>
           </div>
         </div>
         <div class="card flex items-center gap-3">
@@ -203,6 +212,96 @@ onMounted(async () => {
           <div>
             <div class="text-2xl font-bold text-primary-900">{{ completedCount }}</div>
             <div class="text-xs text-slate-500">Cours terminés</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Progression Gamification : Niveau XP & Prochain Badge -->
+      <div v-if="auth.user?.level" class="grid md:grid-cols-2 gap-4 mb-8">
+        <!-- Carte Niveau -->
+        <div class="card border border-primary-100 bg-gradient-to-br from-white to-primary-50/40">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl bg-primary-100/70 p-2 rounded-xl">{{ auth.user.level.icon }}</span>
+              <div>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Niveau actuel</p>
+                <p class="text-lg font-display font-bold text-primary-900">{{ auth.user.level.name }}</p>
+              </div>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-primary-100 text-primary-800">
+              {{ auth.user.level.current_xp }} XP
+            </span>
+          </div>
+
+          <ProgressBar :percent="auth.user.level.progress_percent" class="my-2" />
+
+          <div class="flex items-center justify-between text-xs mt-2">
+            <span v-if="!auth.user.level.is_max" class="font-semibold text-primary-800">
+              Encore {{ auth.user.level.xp_remaining }} XP pour atteindre <strong>{{ auth.user.level.next_level_name }}</strong>
+            </span>
+            <span v-else class="font-semibold text-emerald-700">
+              Niveau maximum atteint ! 🏆
+            </span>
+            <span class="text-slate-400 font-medium">{{ auth.user.level.progress_percent }}%</span>
+          </div>
+
+          <!-- Paliers -->
+          <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-[10px] font-semibold">
+            <span :class="auth.user.level.name === 'Débutant' ? 'text-primary-700 font-bold' : 'text-emerald-600'">
+              🌱 Débutant (0)
+            </span>
+            <span :class="auth.user.level.name === 'Intermédiaire' ? 'text-primary-700 font-bold' : (auth.user.level.current_xp >= 200 ? 'text-emerald-600' : 'text-slate-400')">
+              🚀 Intermédiaire (200)
+            </span>
+            <span :class="auth.user.level.name === 'Expert' ? 'text-primary-700 font-bold' : 'text-slate-400'">
+              👑 Expert (500+)
+            </span>
+          </div>
+        </div>
+
+        <!-- Carte Prochain Badge -->
+        <div class="card border border-accent-200/70 bg-gradient-to-br from-white to-amber-50/40 flex flex-col justify-between">
+          <div v-if="auth.user?.next_badge">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2.5">
+                <span class="text-2xl bg-amber-100/70 p-2 rounded-xl">{{ auth.user.next_badge.icon }}</span>
+                <div>
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Prochain badge</p>
+                  <p class="text-lg font-display font-bold text-primary-900">{{ auth.user.next_badge.name }}</p>
+                </div>
+              </div>
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">
+                {{ auth.user.next_badge.current }} / {{ auth.user.next_badge.target }} {{ auth.user.next_badge.unit }}
+              </span>
+            </div>
+
+            <div class="w-full bg-amber-100 rounded-full h-2.5 overflow-hidden my-2">
+              <div
+                class="bg-accent-500 h-2.5 rounded-full transition-all duration-500"
+                :style="{ width: `${auth.user.next_badge.progress_percent}%` }"
+              ></div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs mt-2">
+              <span class="text-slate-600">{{ auth.user.next_badge.description }}</span>
+              <span class="font-bold text-amber-700">{{ auth.user.next_badge.progress_percent }}%</span>
+            </div>
+          </div>
+          <div v-else class="flex items-center gap-3 py-4">
+            <span class="text-3xl">🏅</span>
+            <div>
+              <p class="font-bold text-primary-900">Tous les badges sont débloqués !</p>
+              <p class="text-xs text-slate-500">Félicitations pour votre régularité et vos performances.</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-[11px]">
+            <span class="text-slate-500">
+              🔥 Régularité : <strong>{{ auth.user?.streak_days || 0 }} jour{{ (auth.user?.streak_days || 0) > 1 ? 's' : '' }} d'affilée</strong>
+            </span>
+            <RouterLink to="/badges" class="text-primary-700 font-semibold hover:underline">
+              Voir tous les badges →
+            </RouterLink>
           </div>
         </div>
       </div>      <!-- Grid layout -->

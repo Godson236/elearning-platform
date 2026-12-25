@@ -103,6 +103,6 @@ class User extends Authenticatable
             return 999;
         }
 
-        return (int) now()->diffInDays($this->last_activity_at);
+        return (int) max(0, $this->last_activity_at->diffInDays(now()));
     }
 }
