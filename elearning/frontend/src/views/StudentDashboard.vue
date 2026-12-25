@@ -1,11 +1,10 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import api from '../services/api'
 import { useAuthStore } from '../stores/auth'
 import ProgressBar from '../components/ProgressBar.vue'
 import { Bar } from 'vue-chartjs'
 import { Chart as ChartJS, Title, Tooltip, Legend, BarElement, CategoryScale, LinearScale } from 'chart.js'
-
 import { useToastStore } from '../stores/toast'
 
 ChartJS.register(Title, Tooltip, Legend, BarElement, CategoryScale, LinearScale)
@@ -19,6 +18,68 @@ const replyForms = ref({})
 const reminders = ref([])
 const loading = ref(true)
 const showMiniQuiz = ref(false)
+
+// Filtres "Tous mes cours"
+const filterTeacher = ref('all')
+const filterStatus = ref('all') // 'all' | 'in_progress' | 'completed'
+
+// KPI globaux calculés par cours
+const coursesCount = computed(() => enrollments.value.length)
+const completedCount = computed(() => enrollments.value.filter((e) => e.completed_at).length)
+
+const averageProgress = computed(() => {
+  if (enrollments.value.length === 0) return 0
+  const sum = enrollments.value.reduce((acc, e) => acc + (e.progress_percent || 0), 0)
+  return Math.round(sum / enrollments.value.length)
+})
+
+const globalAverageGrade = computed(() => {
+  const graded = enrollments.value.filter((e) => e.course_average_score !== null && e.course_average_score !== undefined)
+  if (graded.length === 0) return null
+  const sum = graded.reduce((acc, e) => acc + Number(e.course_average_score), 0)
+  return Math.round((sum / graded.length) * 10) / 10
+})
+
+// "Continuer" : les 3 cours non terminés avec l'activité la plus récente
+const continueCourses = computed(() => {
+  return [...enrollments.value]
+    .filter((e) => !e.completed_at)
+    .sort((a, b) => {
+      const da = new Date(a.last_activity_at || a.updated_at || a.created_at).getTime()
+      const db = new Date(b.last_activity_at || b.updated_at || b.created_at).getTime()
+      return db - da
+    })
+    .slice(0, 3)
+})
+
+// Liste unique des enseignants pour le filtre
+const availableTeachers = computed(() => {
+  const map = new Map()
+  for (const e of enrollments.value) {
+    const t = e.course?.formateur
+    if (t && !map.has(t.id)) {
+      map.set(t.id, t)
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name))
+})
+
+const filteredEnrollments = computed(() => {
+  return enrollments.value.filter((e) => {
+    if (filterTeacher.value !== 'all' && e.course?.formateur?.id !== Number(filterTeacher.value)) {
+      return false
+    }
+    if (filterStatus.value === 'completed' && !e.completed_at) return false
+    if (filterStatus.value === 'in_progress' && e.completed_at) return false
+    return true
+  })
+})
+
+function riskBadge(level) {
+  if (level === 'eleve') return { label: 'Risque élevé', cls: 'bg-rose-100 text-rose-700 border-rose-200' }
+  if (level === 'modere') return { label: 'Risque modéré', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
+  return { label: 'Risque faible', cls: 'bg-emerald-100 text-emerald-700 border-emerald-200' }
+}
 
 function answerMiniQuiz(isCorrect) {
   if (isCorrect) {
@@ -34,7 +95,7 @@ async function submitReply(interventionId) {
   if (!text?.trim()) return
   try {
     const { data } = await api.post(`/student/interventions/${interventionId}/reply`, { reply: text })
-    const idx = interventions.value.findIndex(i => i.id === interventionId)
+    const idx = interventions.value.findIndex((i) => i.id === interventionId)
     interventions.value[idx] = data
     toast.success("Votre réponse a été transmise à l'enseignant !")
     replyForms.value[interventionId] = ''
@@ -48,17 +109,17 @@ const chartOptions = {
   responsive: true,
   maintainAspectRatio: false,
   plugins: {
-    legend: { display: false }
+    legend: { display: false },
   },
   scales: {
     y: {
       min: 0,
       max: 100,
       ticks: {
-        callback: (value) => `${value}%`
-      }
-    }
-  }
+        callback: (value) => `${value}%`,
+      },
+    },
+  },
 }
 
 async function load() {
@@ -84,13 +145,12 @@ async function load() {
   try {
     const { data: evData } = await api.get('/events')
     const todayStr = new Date().toISOString().split('T')[0]
-    
     const tomorrow = new Date()
     tomorrow.setDate(tomorrow.getDate() + 1)
     const tomorrowStr = tomorrow.toISOString().split('T')[0]
 
     const list = []
-    evData.forEach(e => {
+    evData.forEach((e) => {
       const timeStr = e.start_time ? ` à ${e.start_time.substring(0, 5)}` : ''
       if (e.start_date === todayStr) {
         if (e.type === 'assignment') {
@@ -98,7 +158,7 @@ async function load() {
         } else if (e.type === 'exam') {
           list.push({ id: e.id, icon: '🟥', text: `Aujourd'hui${timeStr} : EXAMEN de "${e.title}".` })
         } else {
-          list.push({ id: e.id, icon: '⏰', text: `Aujourd'hui${timeStr} : Votre cours de "${e.title}" commence.` })
+          list.push({ id: e.id, icon: '⏰', text: `Aujourd'hui${timeStr} : "${e.title}".` })
         }
       } else if (e.start_date === tomorrowStr) {
         const typeLabels = { exam: 'Examen', quiz: 'Quiz', course: 'Cours', meeting: 'Réunion', defense: 'Soutenance' }
@@ -112,7 +172,7 @@ async function load() {
   }
 
   progressChartData.value = {
-    labels: enrollments.value.map((e) => e.course.title.length > 25 ? e.course.title.substring(0, 22) + '...' : e.course.title),
+    labels: enrollments.value.map((e) => (e.course?.title?.length > 22 ? e.course.title.substring(0, 20) + '...' : e.course?.title || '')),
     datasets: [
       {
         label: 'Progression (%)',
@@ -126,25 +186,25 @@ async function load() {
   loading.value = false
 }
 
-// Stats calculées
-const coursesCount = ref(0)
-const completedCount = ref(0)
-
-onMounted(async () => {
-  await load()
-  coursesCount.value = enrollments.value.length
-  completedCount.value = enrollments.value.filter(e => e.completed_at).length
-})
+onMounted(load)
 </script>
 
 <template>
-  <div class="max-w-5xl mx-auto px-4 py-10">
+  <div class="max-w-6xl mx-auto px-4 py-10">
     <!-- En-tête -->
     <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
         <h1 class="text-3xl font-display font-bold text-primary-900">Bonjour {{ auth.user?.name }} 👋</h1>
-        <p class="text-slate-500 mt-1">Heureux de vous revoir ! Voici un aperçu de vos activités.</p>
+        <p class="text-slate-500 mt-1">
+          Suivi détaillé par cours
+          <span v-if="auth.user?.filiere" class="text-xs font-semibold text-primary-700 bg-primary-50 border border-primary-100 px-2 py-0.5 rounded-full ml-1">
+            {{ auth.user.filiere }} · {{ auth.user.niveau || 'L3' }} · {{ auth.user.semestre || 'S1' }}
+          </span>
+        </p>
       </div>
+      <RouterLink to="/catalogue" class="btn btn-outline text-sm self-start sm:self-auto">
+        📚 Explorer le catalogue
+      </RouterLink>
     </div>
 
     <!-- Chargement -->
@@ -154,23 +214,8 @@ onMounted(async () => {
     </div>
 
     <template v-else>
-      <!-- Alerte de soutien / Remédiation -->
-      <div v-if="auth.user?.average_quiz_score !== null && auth.user?.average_quiz_score < 50 && auth.user?.quiz_attempts_count > 0" class="bg-red-50 border border-red-200 text-red-800 p-5 rounded-2xl mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
-        <div>
-          <p class="font-bold text-base flex items-center gap-1.5">
-            <span>⚠️</span> Alerte de Progression : Vous êtes en difficulté
-          </p>
-          <p class="text-xs text-red-700 mt-1">
-            Votre moyenne aux quiz est actuellement de <strong>{{ auth.user.average_quiz_score }}%</strong> (seuil requis : 50%). Pas de panique ! Pour vous aider, la plateforme a automatiquement débloqué des **ressources de soutien** et des exercices d'entraînement complémentaires.
-          </p>
-        </div>
-        <a href="#remediation-section" class="btn bg-red-600 hover:bg-red-700 text-white border-0 text-xs py-2 px-4 shadow shrink-0 rounded-xl transition">
-          Consulter les ressources ↓
-        </a>
-      </div>
-
       <!-- Rappels du Calendrier -->
-      <div v-if="reminders.length > 0" class="mb-8 bg-gradient-to-r from-primary-950 via-primary-900 to-indigo-950 text-white p-5 rounded-2xl shadow-md border border-primary-800">
+      <div v-if="reminders.length > 0" class="mb-6 bg-gradient-to-r from-primary-950 via-primary-900 to-indigo-950 text-white p-5 rounded-2xl shadow-md border border-primary-800">
         <h3 class="font-bold text-xs uppercase tracking-wider text-accent-300 mb-3 flex items-center gap-1.5">
           <span>⏰</span> Rappels importants (Calendrier)
         </h3>
@@ -182,43 +227,42 @@ onMounted(async () => {
         </ul>
       </div>
 
-      <!-- Cartes de stats -->
+      <!-- 4 KPI principaux demandés : Points, Nombre de cours, Progression moyenne, Moyenne générale -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div class="card flex items-center gap-3">
-          <span class="text-3xl">{{ auth.user?.level?.icon || '✨' }}</span>
+          <span class="text-3xl">✨</span>
           <div>
             <div class="text-2xl font-bold text-primary-900">{{ auth.user?.points || 0 }} XP</div>
-            <div class="text-xs text-slate-500">Niveau {{ auth.user?.level?.name || 'Débutant' }}</div>
-          </div>
-        </div>
-        <div class="card flex items-center gap-3">
-          <span class="text-3xl">🔥</span>
-          <div>
-            <div class="text-2xl font-bold text-primary-900">{{ auth.user?.streak_days || 0 }} j</div>
-            <div class="text-xs text-slate-500">
-              {{ (auth.user?.streak_days || 0) > 1 ? `${auth.user.streak_days} jours d'affilée` : (auth.user?.streak_days === 1 ? '1 jour actif' : 'Aucune série') }}
-            </div>
+            <div class="text-xs text-slate-500">Points (tous cours)</div>
           </div>
         </div>
         <div class="card flex items-center gap-3">
           <span class="text-3xl">📚</span>
           <div>
             <div class="text-2xl font-bold text-primary-900">{{ coursesCount }}</div>
-            <div class="text-xs text-slate-500">Cours suivis</div>
+            <div class="text-xs text-slate-500">Cours suivis ({{ completedCount }} terminé{{ completedCount > 1 ? 's' : '' }})</div>
           </div>
         </div>
         <div class="card flex items-center gap-3">
-          <span class="text-3xl">🎓</span>
+          <span class="text-3xl">📈</span>
           <div>
-            <div class="text-2xl font-bold text-primary-900">{{ completedCount }}</div>
-            <div class="text-xs text-slate-500">Cours terminés</div>
+            <div class="text-2xl font-bold text-primary-900">{{ averageProgress }}%</div>
+            <div class="text-xs text-slate-500">Progression moyenne</div>
+          </div>
+        </div>
+        <div class="card flex items-center gap-3">
+          <span class="text-3xl">🎯</span>
+          <div>
+            <div class="text-2xl font-bold text-primary-900">
+              {{ globalAverageGrade !== null ? `${globalAverageGrade}%` : '—' }}
+            </div>
+            <div class="text-xs text-slate-500">Moyenne générale</div>
           </div>
         </div>
       </div>
 
-      <!-- Progression Gamification : Niveau XP & Prochain Badge -->
+      <!-- Progression Gamification : Niveau XP, Série active & Prochain Badge -->
       <div v-if="auth.user?.level" class="grid md:grid-cols-2 gap-4 mb-8">
-        <!-- Carte Niveau -->
         <div class="card border border-primary-100 bg-gradient-to-br from-white to-primary-50/40">
           <div class="flex items-center justify-between gap-2 mb-3">
             <div class="flex items-center gap-2.5">
@@ -228,8 +272,8 @@ onMounted(async () => {
                 <p class="text-lg font-display font-bold text-primary-900">{{ auth.user.level.name }}</p>
               </div>
             </div>
-            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-primary-100 text-primary-800">
-              {{ auth.user.level.current_xp }} XP
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+              🔥 {{ auth.user?.streak_days || 0 }} jour{{ (auth.user?.streak_days || 0) > 1 ? 's' : '' }} d'affilée
             </span>
           </div>
 
@@ -239,27 +283,11 @@ onMounted(async () => {
             <span v-if="!auth.user.level.is_max" class="font-semibold text-primary-800">
               Encore {{ auth.user.level.xp_remaining }} XP pour atteindre <strong>{{ auth.user.level.next_level_name }}</strong>
             </span>
-            <span v-else class="font-semibold text-emerald-700">
-              Niveau maximum atteint ! 🏆
-            </span>
+            <span v-else class="font-semibold text-emerald-700">Niveau maximum atteint ! 🏆</span>
             <span class="text-slate-400 font-medium">{{ auth.user.level.progress_percent }}%</span>
-          </div>
-
-          <!-- Paliers -->
-          <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-[10px] font-semibold">
-            <span :class="auth.user.level.name === 'Débutant' ? 'text-primary-700 font-bold' : 'text-emerald-600'">
-              🌱 Débutant (0)
-            </span>
-            <span :class="auth.user.level.name === 'Intermédiaire' ? 'text-primary-700 font-bold' : (auth.user.level.current_xp >= 200 ? 'text-emerald-600' : 'text-slate-400')">
-              🚀 Intermédiaire (200)
-            </span>
-            <span :class="auth.user.level.name === 'Expert' ? 'text-primary-700 font-bold' : 'text-slate-400'">
-              👑 Expert (500+)
-            </span>
           </div>
         </div>
 
-        <!-- Carte Prochain Badge -->
         <div class="card border border-accent-200/70 bg-gradient-to-br from-white to-amber-50/40 flex flex-col justify-between">
           <div v-if="auth.user?.next_badge">
             <div class="flex items-center justify-between gap-2 mb-3">
@@ -274,71 +302,162 @@ onMounted(async () => {
                 {{ auth.user.next_badge.current }} / {{ auth.user.next_badge.target }} {{ auth.user.next_badge.unit }}
               </span>
             </div>
-
             <div class="w-full bg-amber-100 rounded-full h-2.5 overflow-hidden my-2">
-              <div
-                class="bg-accent-500 h-2.5 rounded-full transition-all duration-500"
-                :style="{ width: `${auth.user.next_badge.progress_percent}%` }"
-              ></div>
+              <div class="bg-accent-500 h-2.5 rounded-full transition-all duration-500" :style="{ width: `${auth.user.next_badge.progress_percent}%` }"></div>
             </div>
-
             <div class="flex items-center justify-between text-xs mt-2">
               <span class="text-slate-600">{{ auth.user.next_badge.description }}</span>
-              <span class="font-bold text-amber-700">{{ auth.user.next_badge.progress_percent }}%</span>
+              <RouterLink to="/badges" class="text-primary-700 font-semibold hover:underline">Voir tout →</RouterLink>
             </div>
           </div>
-          <div v-else class="flex items-center gap-3 py-4">
-            <span class="text-3xl">🏅</span>
-            <div>
-              <p class="font-bold text-primary-900">Tous les badges sont débloqués !</p>
-              <p class="text-xs text-slate-500">Félicitations pour votre régularité et vos performances.</p>
+          <div v-else class="flex items-center justify-between gap-3 py-2">
+            <div class="flex items-center gap-3">
+              <span class="text-3xl">🏅</span>
+              <div>
+                <p class="font-bold text-primary-900">Tous les badges sont débloqués !</p>
+                <p class="text-xs text-slate-500">Félicitations pour votre régularité.</p>
+              </div>
             </div>
-          </div>
-
-          <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-[11px]">
-            <span class="text-slate-500">
-              🔥 Régularité : <strong>{{ auth.user?.streak_days || 0 }} jour{{ (auth.user?.streak_days || 0) > 1 ? 's' : '' }} d'affilée</strong>
-            </span>
-            <RouterLink to="/badges" class="text-primary-700 font-semibold hover:underline">
-              Voir tous les badges →
-            </RouterLink>
+            <RouterLink to="/badges" class="text-xs text-primary-700 font-semibold hover:underline shrink-0">Voir →</RouterLink>
           </div>
         </div>
-      </div>      <!-- Grid layout -->
-      <div class="grid md:grid-cols-3 gap-8">
-        <!-- Colonne Gauche : Activités & Graphique -->
-        <div class="md:col-span-2 space-y-8">
-          <!-- Graphique de progression (visible seulement si inscrit à des cours) -->
+      </div>
+
+      <!-- Alerte de soutien si moyenne < 50% sur au moins un cours -->
+      <div v-if="enrollments.some(e => e.course_average_score !== null && e.course_average_score < 50)" class="bg-red-50 border border-red-200 text-red-800 p-5 rounded-2xl mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+        <div>
+          <p class="font-bold text-base flex items-center gap-1.5">
+            <span>⚠️</span> Alerte de Progression (par cours)
+          </p>
+          <p class="text-xs text-red-700 mt-1">
+            Votre moyenne est inférieure à 50% dans le(s) cours suivant(s) :
+            <strong>{{ enrollments.filter(e => e.course_average_score !== null && e.course_average_score < 50).map(e => `${e.course?.title} (${e.course_average_score}%)`).join(', ') }}</strong>.
+            Seul l'enseignant concerné reçoit cette alerte.
+          </p>
+        </div>
+        <a href="#remediation-section" class="btn bg-red-600 hover:bg-red-700 text-white border-0 text-xs py-2 px-4 shadow shrink-0 rounded-xl transition">
+          Ressources de soutien ↓
+        </a>
+      </div>
+
+      <!-- Section "Continuer" : les 3 cours non terminés les plus récents -->
+      <section v-if="continueCourses.length > 0" class="mb-8">
+        <h2 class="font-display font-bold text-xl text-primary-900 mb-4 flex items-center gap-2">
+          <span>▶️</span> Continuer
+        </h2>
+        <div class="grid md:grid-cols-3 gap-4">
+          <div v-for="e in continueCourses" :key="'cont-'+e.id" class="card border border-primary-100 hover:shadow-md transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border" :class="riskBadge(e.risk_level).cls">
+                  {{ riskBadge(e.risk_level).label }}
+                </span>
+                <span v-if="e.course_average_score !== null" class="text-[11px] font-bold text-slate-600">
+                  Note : {{ e.course_average_score }}%
+                </span>
+              </div>
+              <h3 class="font-bold text-primary-900 text-sm line-clamp-2">{{ e.course?.title }}</h3>
+              <p class="text-[11px] text-slate-500 mt-1">👨‍🏫 {{ e.course?.formateur?.name }}</p>
+              <ProgressBar :percent="e.progress_percent" class="my-3" />
+            </div>
+            <div class="flex items-center justify-between text-xs pt-1">
+              <span class="text-slate-500">{{ e.progress_percent }}%</span>
+              <RouterLink :to="{ name: 'course-detail', params: { id: e.course?.id } }" class="btn btn-primary text-xs !py-1 !px-3">
+                Reprendre →
+              </RouterLink>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Grid principale -->
+      <div class="grid lg:grid-cols-3 gap-8">
+        <!-- Colonne gauche : Graphique adaptatif + Tous mes cours -->
+        <div class="lg:col-span-2 space-y-8">
+          <!-- Visualisation de progression : graphique si <= 6 cours, liste avec barres si > 6 cours -->
           <div v-if="enrollments.length > 0" class="card">
-            <h2 class="font-semibold text-primary-900 mb-4">Graphique de progression par cours</h2>
-            <div style="height: 250px">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="font-semibold text-primary-900">
+                {{ enrollments.length > 6 ? 'Progression par cours (vue liste)' : 'Graphique de progression par cours' }}
+              </h2>
+              <span class="text-[11px] text-slate-400">{{ enrollments.length }} cours</span>
+            </div>
+
+            <div v-if="enrollments.length <= 6" style="height: 250px">
               <Bar :data="progressChartData" :options="chartOptions" />
+            </div>
+
+            <div v-else class="space-y-3 max-h-96 overflow-y-auto pr-1">
+              <div v-for="e in enrollments" :key="'bar-'+e.id" class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-slate-800 truncate pr-2">{{ e.course?.title }}</span>
+                  <span class="font-bold text-primary-800 shrink-0">{{ e.progress_percent }}%</span>
+                </div>
+                <ProgressBar :percent="e.progress_percent" />
+              </div>
             </div>
           </div>
 
-          <!-- Liste des cours -->
+          <!-- Tous mes cours avec filtres enseignant & état -->
           <div>
-            <h2 class="font-semibold text-primary-900 mb-4">Suivi de vos cours</h2>
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+              <h2 class="font-display font-bold text-xl text-primary-900">Tous mes cours ({{ filteredEnrollments.length }})</h2>
+
+              <div v-if="enrollments.length > 0" class="flex flex-wrap gap-2">
+                <select v-model="filterTeacher" class="input text-xs py-1.5 w-auto">
+                  <option value="all">Tous les enseignants</option>
+                  <option v-for="t in availableTeachers" :key="t.id" :value="t.id">{{ t.name }}</option>
+                </select>
+                <select v-model="filterStatus" class="input text-xs py-1.5 w-auto">
+                  <option value="all">Tous les états</option>
+                  <option value="in_progress">En cours</option>
+                  <option value="completed">Terminé</option>
+                </select>
+              </div>
+            </div>
+
             <div v-if="enrollments.length === 0" class="card text-center py-12">
               <p class="text-slate-500 mb-4">Vous n'êtes inscrit à aucun cours pour l'instant.</p>
               <RouterLink to="/catalogue" class="btn btn-primary">Découvrir le catalogue</RouterLink>
             </div>
 
-            <div v-else class="grid sm:grid-cols-2 gap-6">
-              <div v-for="e in enrollments" :key="e.id" class="card hover:shadow-md transition flex flex-col justify-between">
+            <div v-else-if="filteredEnrollments.length === 0" class="card text-center py-8 text-slate-400 text-sm">
+              Aucun cours ne correspond aux filtres sélectionnés.
+            </div>
+
+            <div v-else class="grid sm:grid-cols-2 gap-4">
+              <div v-for="e in filteredEnrollments" :key="e.id" class="card hover:shadow-md transition flex flex-col justify-between">
                 <div>
-                  <div class="flex items-center justify-between mb-2">
-                    <h3 class="font-semibold text-primary-900 line-clamp-1 text-sm">{{ e.course.title }}</h3>
-                    <span v-if="e.completed_at" class="text-[10px] bg-green-50 text-green-700 px-2 py-0.5 rounded-full border border-green-100 font-semibold shrink-0">
-                      ✅ Terminé
+                  <div class="flex items-start justify-between gap-2 mb-1.5">
+                    <h3 class="font-semibold text-primary-900 text-sm leading-snug line-clamp-2">{{ e.course?.title }}</h3>
+                    <span
+                      class="text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0"
+                      :class="e.completed_at ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-blue-50 text-blue-700 border border-blue-100'"
+                    >
+                      {{ e.completed_at ? '✅ Terminé' : 'En cours' }}
                     </span>
                   </div>
-                  <ProgressBar :percent="e.progress_percent" class="my-3" />
+                  <p class="text-xs text-slate-500 mb-2">👨‍🏫 {{ e.course?.formateur?.name || 'Enseignant' }}</p>
+
+                  <ProgressBar :percent="e.progress_percent" class="my-2" />
+
+                  <div class="flex flex-wrap items-center gap-2 mt-2 text-[11px]">
+                    <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                      Note : {{ e.course_average_score !== null ? `${e.course_average_score}%` : '—' }}
+                    </span>
+                    <span class="px-2 py-0.5 rounded border font-semibold" :class="riskBadge(e.risk_level).cls">
+                      {{ riskBadge(e.risk_level).label }} ({{ e.risk_score }})
+                    </span>
+                    <span v-if="e.all_modules === false" class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                      {{ e.selected_modules_count }}/{{ e.total_modules_count }} chap.
+                    </span>
+                  </div>
                 </div>
-                <div class="flex items-center justify-between mt-3 text-xs">
+
+                <div class="flex items-center justify-between mt-4 pt-3 border-t border-slate-50 text-xs">
                   <span class="text-slate-400 font-medium">{{ e.progress_percent }}% complété</span>
-                  <RouterLink :to="{ name: 'course-detail', params: { id: e.course.id } }" class="text-primary-700 font-semibold hover:underline">
-                    Continuer →
+                  <RouterLink :to="{ name: 'course-detail', params: { id: e.course?.id } }" class="text-primary-700 font-semibold hover:underline">
+                    Ouvrir →
                   </RouterLink>
                 </div>
               </div>
@@ -346,9 +465,8 @@ onMounted(async () => {
           </div>
         </div>
 
-        <!-- Colonne Droite : Badges & Leaderboard -->
+        <!-- Colonne droite : Messages, Badges, Classement -->
         <div class="space-y-6">
-          <!-- Relances & Messages de vos Enseignants -->
           <div v-if="interventions.length > 0" class="card bg-accent-50/10 border-accent-200 shadow-sm p-4 rounded-2xl">
             <h2 class="font-bold text-accent-950 text-xs uppercase tracking-wider mb-4 flex items-center gap-2">
               <span>📩</span> Messages des Enseignants
@@ -368,32 +486,25 @@ onMounted(async () => {
                     {{ new Date(int.created_at).toLocaleDateString() }}
                   </span>
                 </div>
-                <p v-if="int.title" class="text-xs font-bold text-slate-800 leading-tight mb-1">
-                  {{ int.title }}
+                <p v-if="int.course?.title" class="text-[10px] font-semibold text-primary-700 mb-1">
+                  📘 {{ int.course.title }}
                 </p>
-                <p class="text-[10px] text-slate-600 leading-relaxed whitespace-pre-wrap">
-                  {{ int.content }}
-                </p>
+                <p v-if="int.title" class="text-xs font-bold text-slate-800 leading-tight mb-1">{{ int.title }}</p>
+                <p class="text-[10px] text-slate-600 leading-relaxed whitespace-pre-wrap">{{ int.content }}</p>
                 <div v-if="int.date" class="mt-2 text-[9px] font-bold text-purple-700 bg-purple-50/50 p-1.5 rounded border border-purple-100 flex items-center gap-1">
                   <span>📅</span> Date : {{ new Date(int.date).toLocaleDateString() }}
                 </div>
-                <p class="text-[8px] text-slate-400 text-right mt-1.5 italic font-medium">
-                  Par {{ int.teacher?.name }}
-                </p>
+                <p class="text-[8px] text-slate-400 text-right mt-1.5 italic font-medium">Par {{ int.teacher?.name }}</p>
 
-                <!-- Réponse de l'étudiant -->
                 <div v-if="int.student_reply" class="mt-2.5 p-2 bg-slate-50 border border-slate-100 rounded-lg shadow-inner">
                   <p class="text-[9px] font-bold text-slate-500">Votre réponse :</p>
                   <p class="text-[10px] text-slate-700 mt-0.5 leading-relaxed">{{ int.student_reply }}</p>
-                  <p v-if="int.replied_at" class="text-[8px] text-slate-400 text-right mt-1">
-                    transmis le {{ new Date(int.replied_at).toLocaleDateString() }}
-                  </p>
                 </div>
                 <div v-else class="mt-2.5 pt-2 border-t border-slate-100/50">
                   <div class="flex gap-1.5">
-                    <input 
-                      v-model="replyForms[int.id]" 
-                      placeholder="Répondre à l'enseignant..." 
+                    <input
+                      v-model="replyForms[int.id]"
+                      placeholder="Répondre à l'enseignant..."
                       class="input text-[10px] py-1 px-2 h-7"
                       @keyup.enter="submitReply(int.id)"
                     />
@@ -406,14 +517,13 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- Badges débloqués -->
           <div class="card bg-white border border-slate-100 shadow-sm">
             <h2 class="font-bold text-primary-900 text-sm uppercase tracking-wider mb-4 flex items-center gap-2">
               <span>🎖️</span> Mes Badges Débloqués
             </h2>
             <div v-if="!auth.user?.badges || auth.user?.badges.length === 0" class="text-slate-400 text-xs py-6 text-center border border-dashed border-slate-100 rounded-xl bg-slate-50/50">
               <p class="text-2xl mb-1.5">🌱</p>
-              <p class="px-4">Aucun badge débloqué pour le moment. Répondez aux quiz de l'ISI pour gagner vos premiers badges !</p>
+              <p class="px-4">Aucun badge débloqué pour le moment.</p>
             </div>
             <div v-else class="grid grid-cols-1 gap-3">
               <div v-for="badge in auth.user.badges" :key="badge.id" class="flex items-center gap-3 p-3 bg-slate-50/50 rounded-xl border border-slate-100 hover:bg-slate-50 transition">
@@ -426,7 +536,6 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- Leaderboard (Tableau d'Honneur) -->
           <div class="card bg-white border border-slate-100 shadow-sm">
             <h2 class="font-bold text-primary-900 text-sm uppercase tracking-wider mb-4 flex items-center gap-2">
               <span>🏆</span> Classement ISI-SUPTECH
@@ -436,9 +545,7 @@ onMounted(async () => {
                 v-for="(user, index) in leaderboard"
                 :key="user.id"
                 class="flex items-center justify-between p-2.5 rounded-xl border transition"
-                :class="user.id === auth.user?.id 
-                  ? 'bg-accent-50/30 border-accent-200 text-slate-900 font-semibold shadow-sm' 
-                  : 'bg-white border-slate-100 text-slate-600'"
+                :class="user.id === auth.user?.id ? 'bg-accent-50/30 border-accent-200 text-slate-900 font-semibold shadow-sm' : 'bg-white border-slate-100 text-slate-600'"
               >
                 <div class="flex items-center gap-2">
                   <span class="text-xs font-bold w-5 text-center flex justify-center">
@@ -460,61 +567,47 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Section de Remédiation (Exercices Supplémentaires) -->
-      <div v-if="auth.user?.average_quiz_score !== null && auth.user?.average_quiz_score < 50 && auth.user?.quiz_attempts_count > 0" id="remediation-section" class="card mt-8 border-red-200 bg-red-50/5 shadow-inner">
+      <!-- Section de Remédiation -->
+      <div v-if="enrollments.some(e => e.course_average_score !== null && e.course_average_score < 50)" id="remediation-section" class="card mt-8 border-red-200 bg-red-50/5 shadow-inner">
         <div class="flex items-center gap-2 mb-4">
           <span class="text-2xl">⚡</span>
           <div>
             <h2 class="font-semibold text-primary-900">Ressources de Soutien & Remédiation Débloquées</h2>
-            <p class="text-xs text-slate-500">Ces ressources ont été débloquées par l'institut suite à vos difficultés aux quiz.</p>
+            <p class="text-xs text-slate-500">Ressources débloquées suite à vos difficultés sur un ou plusieurs cours.</p>
           </div>
         </div>
-
         <div class="grid md:grid-cols-3 gap-6">
-          <!-- 1. Vidéos complémentaires -->
           <div class="card bg-white border border-slate-100 flex flex-col justify-between p-4 rounded-2xl shadow-sm">
             <div>
               <span class="text-xl">📺</span>
               <h3 class="font-bold text-xs text-slate-800 mt-2">Vidéo complémentaire</h3>
               <p class="text-[11px] text-slate-400 mt-1">Reprenez pas à pas les bases de l'architecture API REST avec Laravel.</p>
             </div>
-            <div class="mt-4">
-              <a href="https://www.youtube.com/watch?v=PSG35V0tVnU" target="_blank" class="btn btn-outline text-[10px] w-full text-center py-2 bg-slate-50 hover:bg-slate-100 rounded-xl">
-                🎥 Regarder la vidéo (12 min)
-              </a>
-            </div>
+            <a href="https://www.youtube.com/watch?v=PSG35V0tVnU" target="_blank" class="btn btn-outline text-[10px] w-full text-center py-2 bg-slate-50 hover:bg-slate-100 rounded-xl mt-4">
+              🎥 Regarder la vidéo (12 min)
+            </a>
           </div>
-
-          <!-- 2. Exercices corrigés -->
           <div class="card bg-white border border-slate-100 flex flex-col justify-between p-4 rounded-2xl shadow-sm">
             <div>
               <span class="text-xl">📝</span>
               <h3 class="font-bold text-xs text-slate-800 mt-2">Exercices corrigés</h3>
-              <p class="text-[11px] text-slate-400 mt-1">Téléchargez un exercice de modélisation de base de données avec sa correction détaillée.</p>
+              <p class="text-[11px] text-slate-400 mt-1">Exercice de modélisation de base de données avec sa correction.</p>
             </div>
-            <div class="mt-4">
-              <a href="/logo-isi.png" download target="_blank" class="btn btn-outline text-[10px] w-full text-center py-2 bg-slate-50 hover:bg-slate-100 rounded-xl">
-                📥 Exercice corrigé (PDF)
-              </a>
-            </div>
+            <a href="/logo-isi.png" download target="_blank" class="btn btn-outline text-[10px] w-full text-center py-2 bg-slate-50 hover:bg-slate-100 rounded-xl mt-4">
+              📥 Exercice corrigé (PDF)
+            </a>
           </div>
-
-          <!-- 3. Quiz d'entraînement interactif -->
           <div class="card bg-white border border-slate-100 flex flex-col justify-between p-4 rounded-2xl shadow-sm">
             <div>
               <span class="text-xl">🎯</span>
               <h3 class="font-bold text-xs text-slate-800 mt-2">Quiz d'entraînement</h3>
-              <p class="text-[11px] text-slate-400 mt-1">Testez vos connaissances immédiatement avec notre mini-quiz interactif.</p>
+              <p class="text-[11px] text-slate-400 mt-1">Testez vos connaissances avec notre mini-quiz interactif.</p>
             </div>
-            <div class="mt-4">
-              <button @click="showMiniQuiz = !showMiniQuiz" class="btn btn-primary text-[10px] w-full text-center py-2 rounded-xl">
-                {{ showMiniQuiz ? 'Fermer le mini-quiz' : '👉 Lancer le mini-quiz' }}
-              </button>
-            </div>
+            <button @click="showMiniQuiz = !showMiniQuiz" class="btn btn-primary text-[10px] w-full text-center py-2 rounded-xl mt-4">
+              {{ showMiniQuiz ? 'Fermer le mini-quiz' : '👉 Lancer le mini-quiz' }}
+            </button>
           </div>
         </div>
-
-        <!-- Mini Quiz Interactif Déroulant -->
         <div v-if="showMiniQuiz" class="mt-6 p-4 bg-white border border-slate-200 rounded-2xl space-y-3 shadow-inner">
           <p class="text-xs font-bold text-slate-800">
             Mini-Quiz : "Quelle est la principale différence entre une agrégation et une composition en UML ?"

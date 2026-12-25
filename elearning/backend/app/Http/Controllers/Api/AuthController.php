@@ -28,6 +28,7 @@ class AuthController extends Controller
             'matricule' => 'required_if:role,apprenant|nullable|string|unique:users,matricule',
             'filiere' => 'required_if:role,apprenant|nullable|string',
             'niveau' => 'required_if:role,apprenant|nullable|string',
+            'semestre' => 'nullable|in:S1,S2',
         ], [
             'role.in' => 'Seuls les apprenants peuvent s\'inscrire eux-mêmes sur la plateforme.',
             'email.regex' => 'L\'adresse e-mail doit être une adresse institutionnelle de l\'ISI (se terminant par @groupeisi.com ou @isi.edu.sn).',
@@ -51,6 +52,7 @@ class AuthController extends Controller
             'matricule' => $request->matricule,
             'filiere' => $request->filiere,
             'niveau' => $request->niveau,
+            'semestre' => $request->semestre ?? 'S1',
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -142,7 +144,7 @@ class AuthController extends Controller
     {
         $user = $request->user();
         $interventions = \App\Models\PedagogicalIntervention::where('student_id', $user->id)
-            ->with('teacher:id,name')
+            ->with(['teacher:id,name', 'course:id,title'])
             ->orderByDesc('created_at')
             ->get();
 

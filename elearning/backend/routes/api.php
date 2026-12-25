@@ -72,6 +72,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
         // --- Admin User Management ---
         Route::get('/admin/stats', [\App\Http\Controllers\Api\UserController::class, 'stats']);
+        Route::get('/admin/instructors', [\App\Http\Controllers\Api\UserController::class, 'instructors']);
         Route::get('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'index']);
         Route::post('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'store']);
         Route::post('/admin/users/{user}/approve', [\App\Http\Controllers\Api\UserController::class, 'approve']);

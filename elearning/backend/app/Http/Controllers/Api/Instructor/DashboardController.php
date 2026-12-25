@@ -49,24 +49,40 @@ class DashboardController extends Controller
                 'avg_score' => round($row->avg_score, 1)
             ]);
 
-        // Apprenants en difficulté (note moyenne inférieure à 50%)
-        $difficultStudents = QuizAttempt::whereIn('quiz_id', $quizIds)
+        // Apprenants en difficulté PAR COURS (note moyenne < 50% sur un cours précis de CE formateur)
+        $difficultStudents = QuizAttempt::whereIn('quiz_attempts.quiz_id', $quizIds)
+            ->join('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
+            ->join('modules', 'modules.id', '=', 'quizzes.module_id')
+            ->join('courses', 'courses.id', '=', 'modules.course_id')
             ->join('users', 'users.id', '=', 'quiz_attempts.user_id')
-            ->select('users.id', 'users.name', 'users.email', DB::raw('AVG(score_percent) as avg_score'))
-            ->groupBy('users.id', 'users.name', 'users.email')
+            ->whereIn('quiz_attempts.review_status', ['graded', 'approved', 'rejected_zero'])
+            ->select(
+                'users.id',
+                'users.name',
+                'users.email',
+                'courses.id as course_id',
+                'courses.title as course_title',
+                DB::raw('AVG(quiz_attempts.score_percent) as avg_score')
+            )
+            ->groupBy('users.id', 'users.name', 'users.email', 'courses.id', 'courses.title')
             ->having('avg_score', '<', 50)
             ->get()
-            ->map(fn($row) => [
+            ->map(fn ($row) => [
                 'id' => $row->id,
                 'name' => $row->name,
                 'email' => $row->email,
-                'avg_score' => round($row->avg_score, 1)
+                'course_id' => $row->course_id,
+                'course_title' => $row->course_title,
+                'avg_score' => round($row->avg_score, 1),
             ]);
 
-        // Réponses des apprenants
+        // Réponses des apprenants (strictement sur les interventions de ce formateur et ses cours)
         $replies = \App\Models\PedagogicalIntervention::where('teacher_id', $formateurId)
+            ->where(function ($q) use ($courseIds) {
+                $q->whereNull('course_id')->orWhereIn('course_id', $courseIds);
+            })
             ->whereNotNull('student_reply')
-            ->with('student:id,name,email')
+            ->with(['student:id,name,email', 'course:id,title'])
             ->orderByDesc('replied_at')
             ->limit(5)
             ->get();
@@ -191,22 +207,36 @@ class DashboardController extends Controller
 
         $data = $request->validate([
             'student_id' => 'required|exists:users,id',
+            'course_id' => 'nullable|exists:courses,id',
             'type' => 'required|string|in:message,rattrapage,td,exercice',
             'title' => 'nullable|string|max:255',
             'content' => 'nullable|string',
             'date' => 'nullable|date',
         ]);
 
+        // Isolation stricte : l'enseignant ne peut relancer qu'un apprenant inscrit à SES cours
+        if (! $teacher->isAdmin()) {
+            $myCourseIds = Course::where('formateur_id', $teacher->id)->pluck('id');
+            if (! empty($data['course_id'])) {
+                abort_unless($myCourseIds->contains((int) $data['course_id']), 403, 'Ce cours appartient à un autre enseignant.');
+                $isEnrolled = Enrollment::where('course_id', $data['course_id'])->where('user_id', $data['student_id'])->exists();
+            } else {
+                $isEnrolled = Enrollment::whereIn('course_id', $myCourseIds)->where('user_id', $data['student_id'])->exists();
+            }
+            abort_unless($isEnrolled, 403, 'Cet étudiant n\'est pas inscrit à l\'un de vos cours.');
+        }
+
         $intervention = \App\Models\PedagogicalIntervention::create([
             'teacher_id' => $teacher->id,
             'student_id' => $data['student_id'],
+            'course_id' => $data['course_id'] ?? null,
             'type' => $data['type'],
             'title' => $data['title'] ?? null,
             'content' => $data['content'] ?? null,
             'date' => $data['date'] ?? null,
         ]);
 
-        return response()->json($intervention, 201);
+        return response()->json($intervention->load('course:id,title'), 201);
     }
 
     /** Liste des copies d'examen à vérifier / corriger (3 sorties ou questions ouvertes). */

@@ -8,7 +8,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const toast = useToastStore()
 
-const form = ref({ name: '', email: '', password: '', password_confirmation: '', role: 'apprenant', matricule: '', filiere: '', niveau: '' })
+const form = ref({ name: '', email: '', password: '', password_confirmation: '', role: 'apprenant', matricule: '', filiere: '', niveau: '', semestre: 'S1' })
 const errors = ref({})
 const loading = ref(false)
 
@@ -117,6 +117,14 @@ async function submit() {
               <option value="M2">Master 2 (M2)</option>
             </select>
             <p v-if="errors.niveau" class="text-xs text-red-600 mt-1">⚠️ {{ errors.niveau[0] }}</p>
+          </div>
+
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Semestre</label>
+            <select v-model="form.semestre" required class="input mt-1.5 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="S1">Semestre 1 (S1)</option>
+              <option value="S2">Semestre 2 (S2)</option>
+            </select>
           </div>
         </div>
 

@@ -27,6 +27,19 @@ class UserController extends Controller
         return response()->json($users);
     }
 
+    /** Liste des enseignants (pour réattribution de cours par l'admin). */
+    public function instructors(Request $request)
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
+
+        $instructors = User::where('role', 'formateur')
+            ->withCount('coursesCreated')
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+
+        return response()->json($instructors);
+    }
+
     /** Valide le compte d'un utilisateur (réservé aux admins). */
     public function approve(Request $request, User $user)
     {

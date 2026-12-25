@@ -12,6 +12,7 @@ class PedagogicalIntervention extends Model
     protected $fillable = [
         'teacher_id',
         'student_id',
+        'course_id',
         'type',
         'title',
         'content',
@@ -19,6 +20,11 @@ class PedagogicalIntervention extends Model
         'student_reply',
         'replied_at'
     ];
+
+    public function course()
+    {
+        return $this->belongsTo(Course::class);
+    }
 
     public function teacher()
     {

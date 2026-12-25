@@ -1,19 +1,24 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import api from '../services/api'
+import { useAuthStore } from '../stores/auth'
 
+const auth = useAuthStore()
 const courses = ref([])
 const loading = ref(true)
 const search = ref('')
 const selectedCategory = ref('Tous')
+const profileFilterApplied = ref(false)
+const missingProfileFields = ref([])
 
 const categories = ['Tous', 'Génie Informatique', 'Bases de Données', 'Développement', 'Réseaux', 'Sécurité']
 
 async function loadCourses() {
   loading.value = true
-  // Charger tous les cours ou chercher par nom
   const { data } = await api.get('/courses', { params: { q: search.value || undefined } })
   courses.value = data.data
+  profileFilterApplied.value = !!data.profile_filter_applied
+  missingProfileFields.value = data.missing_profile_fields || []
   loading.value = false
 }
 
@@ -66,6 +71,17 @@ onMounted(loadCourses)
           Développez de nouvelles compétences en ingénierie logicielle. Suivez vos leçons, passez vos évaluations et débloquez vos récompenses.
         </p>
       </div>
+    </div>
+
+    <!-- Notice de filtrage par parcours académique -->
+    <div v-if="auth.isApprenant && profileFilterApplied" class="mb-6 bg-primary-50 border border-primary-100 rounded-2xl p-4 text-xs text-primary-900 flex flex-wrap items-center justify-between gap-2">
+      <span>
+        🎓 Catalogue filtré pour votre parcours : <strong>{{ auth.user?.filiere }}</strong> · <strong>{{ auth.user?.niveau }}</strong> · <strong>{{ auth.user?.semestre }}</strong>.
+      </span>
+      <span class="text-primary-700 font-semibold">Vos inscriptions existantes restent accessibles dans « Mes cours ».</span>
+    </div>
+    <div v-else-if="auth.isApprenant && missingProfileFields.length > 0" class="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-800">
+      ⚠️ Certaines informations manquent dans votre profil (<strong>{{ missingProfileFields.join(', ') }}</strong>). Contactez l'administrateur pour filtrer précisément votre catalogue.
     </div>
 
     <!-- Search and Filter Bar -->
@@ -159,14 +175,14 @@ onMounted(loadCourses)
 
           <!-- Card Footer -->
           <div class="border-t border-slate-50 pt-4 mt-6 flex items-center justify-between text-xs text-slate-400">
-            <div class="flex items-center gap-2">
-              <div class="w-6 h-6 rounded-full bg-primary-100 text-primary-800 flex items-center justify-center font-bold text-[10px]">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-6 h-6 rounded-full bg-primary-100 text-primary-800 flex items-center justify-center font-bold text-[10px] shrink-0">
                 {{ course.formateur?.name?.charAt(0) || 'F' }}
               </div>
-              <span class="font-medium text-slate-600">{{ course.formateur?.name }}</span>
+              <span class="font-medium text-slate-700 truncate">Enseignant : {{ course.formateur?.name || 'Non attribué' }}</span>
             </div>
-            <span class="flex items-center gap-1 font-medium text-slate-500">
-              👥 {{ course.enrollments_count || 0 }} inscrits
+            <span class="flex items-center gap-1 font-medium text-slate-500 shrink-0 ml-2">
+              👥 {{ course.enrollments_count || 0 }}
             </span>
           </div>
         </div>

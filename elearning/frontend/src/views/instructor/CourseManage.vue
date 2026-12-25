@@ -2,23 +2,26 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../../services/api'
+import { useAuthStore } from '../../stores/auth'
 import { useToastStore } from '../../stores/toast'
 
 const props = defineProps({ id: { type: [String, Number], default: null } })
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const toast = useToastStore()
 
 const isNew = computed(() => !route.params.id && !props.id)
 const courseId = computed(() => route.params.id || props.id)
 
 const course = ref(null)
+const instructors = ref([])
 const loading = ref(!isNew.value)
 const saving = ref(false)
 
 const courseForm = ref({
   title: '', description: '', category: '', level: 'debutant', points_reward: 50,
-  filiere: 'Informatique', niveau: 'L1', semestre: 'S1',
+  filiere: 'Génie Informatique', niveau: 'L3', semestre: 'S1', formateur_id: null,
 })
 
 const newModuleTitle = ref('')
@@ -27,16 +30,31 @@ const quizBuilder = ref({}) // { [moduleId]: { title, description, passing_score
 const showQuizForm = ref({})
 
 async function load() {
+  if (auth.isAdmin) {
+    try {
+      const { data } = await api.get('/admin/instructors')
+      instructors.value = data
+    } catch (e) {
+      // ignore
+    }
+  }
   if (isNew.value) return
   loading.value = true
-  const { data } = await api.get(`/courses/${courseId.value}`)
-  course.value = data
-  courseForm.value = {
-    title: data.title, description: data.description, category: data.category,
-    level: data.level, points_reward: data.points_reward,
-    filiere: data.filiere || 'Informatique', niveau: data.niveau || 'L1', semestre: data.semestre || 'S1',
+  try {
+    const { data } = await api.get(`/courses/${courseId.value}`)
+    course.value = data
+    courseForm.value = {
+      title: data.title, description: data.description, category: data.category,
+      level: data.level, points_reward: data.points_reward,
+      filiere: data.filiere || 'Génie Informatique', niveau: data.niveau || 'L3', semestre: data.semestre || 'S1',
+      formateur_id: data.formateur_id,
+    }
+  } catch (e) {
+    toast.error(e.response?.data?.message || 'Accès refusé à ce cours.')
+    router.replace({ name: 'instructor-dashboard' })
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
 async function saveCourseInfo() {
@@ -45,15 +63,21 @@ async function saveCourseInfo() {
     if (isNew.value) {
       const { data } = await api.post('/courses', courseForm.value)
       toast.success("Cours créé avec succès !")
+      if (data.warnings?.length) {
+        toast.info(data.warnings[0])
+      }
       router.replace({ name: 'course-manage', params: { id: data.id } })
       course.value = data
     } else {
       const { data } = await api.put(`/courses/${courseId.value}`, courseForm.value)
       toast.success("Informations du cours enregistrées.")
+      if (data.warnings?.length) {
+        toast.info(data.warnings[0])
+      }
       course.value = { ...course.value, ...data }
     }
   } catch (e) {
-    toast.error("Erreur lors de la sauvegarde du cours.")
+    toast.error(e.response?.data?.message || "Erreur lors de la sauvegarde du cours.")
   } finally {
     saving.value = false
   }
@@ -319,10 +343,21 @@ onMounted(load)
           <div>
             <label class="text-sm font-medium">Filière</label>
             <select v-model="courseForm.filiere" class="input mt-1">
-              <option value="Informatique">Informatique</option>
+              <option value="Génie Informatique">Génie Informatique</option>
+              <option value="Bases de Données">Bases de Données</option>
+              <option value="Développement">Développement</option>
               <option value="Réseaux">Réseaux</option>
-              <option value="Génie logiciel">Génie logiciel</option>
               <option value="Sécurité">Sécurité</option>
+              <option value="Génie logiciel">Génie logiciel</option>
+              <option value="Informatique">Informatique</option>
+            </select>
+          </div>
+          <div v-if="auth.isAdmin && instructors.length > 0" class="sm:col-span-2">
+            <label class="text-sm font-medium">Enseignant responsable (Admin)</label>
+            <select v-model.number="courseForm.formateur_id" class="input mt-1">
+              <option v-for="inst in instructors" :key="inst.id" :value="inst.id">
+                {{ inst.name }} ({{ inst.email }}) — {{ inst.courses_created_count }} cours
+              </option>
             </select>
           </div>
           <div>

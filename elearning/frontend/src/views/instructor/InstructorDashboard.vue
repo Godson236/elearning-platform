@@ -43,6 +43,7 @@ async function submitAction() {
   try {
     await api.post('/instructor/interventions', {
       student_id: selectedStudent.value.id,
+      course_id: selectedStudent.value.course_id || null,
       type: actionType.value,
       title: actionForm.value.title || (actionType.value === 'message' ? 'Message de relance' : ''),
       content: actionForm.value.text || '',
@@ -326,13 +327,14 @@ onMounted(load)
             Aucun apprenant en difficulté, excellent !
           </p>
           <ul v-else class="space-y-4">
-            <li v-for="s in overview.difficult_students" :key="s.id" class="flex flex-col border-b border-slate-50 pb-3 last:border-0 last:pb-0">
-              <div class="flex items-center justify-between">
-                <div>
+            <li v-for="s in overview.difficult_students" :key="s.id + '-' + s.course_id" class="flex flex-col border-b border-slate-50 pb-3 last:border-0 last:pb-0">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
                   <p class="text-xs font-bold text-slate-700">{{ s.name }}</p>
+                  <p class="text-[10px] text-primary-700 font-semibold truncate">📘 {{ s.course_title }}</p>
                   <p class="text-[10px] text-slate-400">{{ s.email }}</p>
                 </div>
-                <span class="text-[10px] font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-100">
+                <span class="text-[10px] font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded border border-red-100 shrink-0">
                   {{ s.avg_score }}% moy.
                 </span>
               </div>

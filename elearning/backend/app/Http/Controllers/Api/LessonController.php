@@ -14,7 +14,11 @@ class LessonController extends Controller
     /** Détail d'une leçon (pour l'apprenant qui la consulte). */
     public function show(Request $request, Lesson $lesson)
     {
-        $lesson->load('module.course:id,title');
+        $lesson->load('module.course:id,title,formateur_id');
+
+        if ($request->user()?->isFormateur() && $lesson->module->course->formateur_id !== $request->user()->id) {
+            abort(403, 'Accès refusé : cette leçon appartient à un autre enseignant.');
+        }
 
         return response()->json($lesson);
     }

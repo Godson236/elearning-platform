@@ -13,6 +13,7 @@ class DatabaseSeeder extends Seeder
             DemoDataSeeder::class,
             CredibleDemoUpdateSeeder::class,
             RichContentAndExamSeeder::class,
+            MultiInstructorSeeder::class,
         ]);
     }
 }
