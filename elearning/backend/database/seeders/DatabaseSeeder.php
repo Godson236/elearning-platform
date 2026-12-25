@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             RichContentAndExamSeeder::class,
             MultiInstructorSeeder::class,
             ClassroomLayoutSeeder::class,
+            L3ClassmatesSeeder::class,
         ]);
     }
 }

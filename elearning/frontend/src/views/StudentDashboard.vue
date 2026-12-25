@@ -22,7 +22,6 @@ const classLeaderboard = ref({
 })
 const interventions = ref([])
 const replyForms = ref({})
-const reminders = ref([])
 const loading = ref(true)
 const showMiniQuiz = ref(false)
 
@@ -149,35 +148,6 @@ async function load() {
     console.error('Failed to load interventions', err)
   }
 
-  try {
-    const { data: evData } = await api.get('/events')
-    const todayStr = new Date().toISOString().split('T')[0]
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    const tomorrowStr = tomorrow.toISOString().split('T')[0]
-
-    const list = []
-    evData.forEach((e) => {
-      const timeStr = e.start_time ? ` à ${e.start_time.substring(0, 5)}` : ''
-      if (e.start_date === todayStr) {
-        if (e.type === 'assignment') {
-          list.push({ id: e.id, icon: '📄', text: `Devoir à rendre aujourd'hui : "${e.title}" avant 23h59.` })
-        } else if (e.type === 'exam') {
-          list.push({ id: e.id, icon: '🟥', text: `Aujourd'hui${timeStr} : EXAMEN de "${e.title}".` })
-        } else {
-          list.push({ id: e.id, icon: '⏰', text: `Aujourd'hui${timeStr} : "${e.title}".` })
-        }
-      } else if (e.start_date === tomorrowStr) {
-        const typeLabels = { exam: 'Examen', quiz: 'Quiz', course: 'Cours', meeting: 'Réunion', defense: 'Soutenance' }
-        const label = typeLabels[e.type] || 'Événement'
-        list.push({ id: e.id, icon: '📅', text: `Demain${timeStr} : ${label} de "${e.title}".` })
-      }
-    })
-    reminders.value = list
-  } catch (err) {
-    console.error('Failed to load events', err)
-  }
-
   progressChartData.value = {
     labels: enrollments.value.map((e) => (e.course?.title?.length > 22 ? e.course.title.substring(0, 20) + '...' : e.course?.title || '')),
     datasets: [
@@ -231,19 +201,6 @@ onMounted(load)
     </div>
 
     <template v-else>
-      <!-- Rappels du Calendrier -->
-      <div v-if="reminders.length > 0" class="mb-6 bg-gradient-to-r from-primary-950 via-primary-900 to-indigo-950 text-white p-5 rounded-2xl shadow-md border border-primary-800">
-        <h3 class="font-bold text-xs uppercase tracking-wider text-accent-300 mb-3 flex items-center gap-1.5">
-          <span>⏰</span> Rappels importants (Calendrier)
-        </h3>
-        <ul class="space-y-2">
-          <li v-for="r in reminders" :key="r.id" class="flex items-start gap-2.5 text-xs text-slate-100 font-medium">
-            <span class="text-sm shrink-0">{{ r.icon }}</span>
-            <span class="leading-relaxed">{{ r.text }}</span>
-          </li>
-        </ul>
-      </div>
-
       <!-- 4 KPI principaux demandés : Points, Nombre de cours, Progression moyenne, Moyenne générale -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div class="card flex items-center gap-3">
