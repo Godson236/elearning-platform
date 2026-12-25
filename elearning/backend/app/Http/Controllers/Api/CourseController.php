@@ -4,73 +4,139 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Course;
+use App\Models\Enrollment;
+use App\Models\PedagogicalIntervention;
+use App\Models\PointTransaction;
 use App\Models\User;
+use App\Services\GamificationService;
 use Illuminate\Http\Request;
 
 class CourseController extends Controller
 {
     /**
-     * Liste des cours :
-     * - Formateur : uniquement ses propres cours.
-     * - Apprenant : cours publiés de sa filière / niveau / semestre (si renseignés).
+     * Liste des matières :
+     * - Formateur : uniquement ses propres matières.
+     * - Apprenant : STRICTEMENT les cours publiés de sa filière ET de son niveau (depuis son profil DB,
+     *   en ignorant tout paramètre filiere/niveau envoyé par le navigateur).
      * - Admin / visiteur : tous les cours publiés (admin voit aussi les brouillons).
      */
-    public function index(Request $request)
+    public function index(Request $request, GamificationService $gamification)
     {
         $user = $request->user('sanctum') ?? $request->user();
-        $query = Course::with('formateur:id,name')->withCount('enrollments');
+        $query = Course::with('formateur:id,name,avatar')
+            ->withCount(['enrollments', 'modules']);
+
+        $missingClass = false;
+        $classLabel = null;
 
         if ($user?->isFormateur()) {
             $query->where('formateur_id', $user->id);
         } elseif ($user?->isAdmin()) {
             // L'admin voit tous les cours
+        } elseif ($user?->isApprenant()) {
+            $query->where('published', true);
+            $classLabel = $gamification->formatClassLabel($user->niveau, $user->filiere);
+
+            if (empty($user->filiere) || empty($user->niveau)) {
+                $missingClass = true;
+                return response()->json([
+                    'data' => [],
+                    'total' => 0,
+                    'missing_class' => true,
+                    'class_label' => null,
+                    'available_teachers' => [],
+                    'available_semesters' => [],
+                ]);
+            }
+
+            // Filtrage strict depuis le profil DB (jamais depuis la query string du navigateur !)
+            $query->where('filiere', $user->filiere)
+                ->where('niveau', $user->niveau);
         } else {
             $query->where('published', true);
-        }
-
-        if ($request->filled('category')) {
-            $query->where('category', $request->category);
         }
 
         if ($request->filled('q')) {
             $query->where('title', 'like', '%'.$request->q.'%');
         }
 
-        if ($request->filled('filiere')) {
-            $query->where('filiere', $request->filiere);
-        }
+        // Récupérer l'ensemble des cours autorisés pour construire les filtres disponibles
+        $allAllowed = (clone $query)->orderBy('semestre')->orderBy('title')->get();
 
-        if ($request->filled('niveau')) {
-            $query->where('niveau', $request->niveau);
-        }
+        $availableTeachers = $allAllowed
+            ->pluck('formateur')
+            ->filter()
+            ->unique('id')
+            ->map(fn ($f) => ['id' => $f->id, 'name' => $f->name])
+            ->sortBy('name')
+            ->values();
 
+        $availableSemesters = $allAllowed
+            ->pluck('semestre')
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
+
+        // Filtres secondaires autorisés (enseignant et semestre — uniquement au sein de la classe)
+        $filtered = $allAllowed;
+        if ($request->filled('formateur_id')) {
+            $filtered = $filtered->where('formateur_id', (int) $request->formateur_id)->values();
+        }
         if ($request->filled('semestre')) {
-            $query->where('semestre', $request->semestre);
+            $filtered = $filtered->where('semestre', $request->semestre)->values();
         }
 
-        // Filtrage académique strict pour l'apprenant (s'il ne demande pas un filtre manuel explicite)
-        $profileFilterApplied = false;
-        $missingFields = [];
+        // Enrichir avec l'état d'inscription et les points de la matière pour l'apprenant
+        $enrollmentsByCourse = collect();
+        $coursePointsByCourse = collect();
         if ($user?->isApprenant()) {
-            foreach (['filiere', 'niveau', 'semestre'] as $field) {
-                if (empty($user->{$field})) {
-                    $missingFields[] = $field;
-                }
-            }
+            $enrollmentsByCourse = Enrollment::where('user_id', $user->id)
+                ->whereIn('course_id', $filtered->pluck('id'))
+                ->get()
+                ->keyBy('course_id');
 
-            if (empty($missingFields) && ! $request->boolean('ignore_profile_filter')) {
-                $query->where('filiere', $user->filiere)
-                    ->where('niveau', $user->niveau)
-                    ->where('semestre', $user->semestre);
-                $profileFilterApplied = true;
-            }
+            $coursePointsByCourse = PointTransaction::where('user_id', $user->id)
+                ->whereIn('course_id', $filtered->pluck('id'))
+                ->selectRaw('course_id, SUM(points) as total_points')
+                ->groupBy('course_id')
+                ->pluck('total_points', 'course_id');
         }
 
-        $paginated = $query->latest()->paginate(50)->toArray();
-        $paginated['profile_filter_applied'] = $profileFilterApplied;
-        $paginated['missing_profile_fields'] = $missingFields;
+        $items = $filtered->map(function (Course $course) use ($user, $enrollmentsByCourse, $coursePointsByCourse, $gamification) {
+            $row = $course->toArray();
+            $enrollment = $enrollmentsByCourse->get($course->id);
 
-        return response()->json($paginated);
+            if ($user?->isApprenant()) {
+                if (! $enrollment) {
+                    $status = 'non_inscrit';
+                } elseif ($enrollment->completed_at) {
+                    $status = 'termine';
+                } else {
+                    $status = 'en_cours';
+                }
+
+                $ranking = $enrollment ? $gamification->buildCourseRanking($course) : [];
+                $myRankEntry = collect($ranking)->firstWhere('id', $user->id);
+
+                $row['enrollment_status'] = $status;
+                $row['progress_percent'] = $enrollment?->progress_percent ?? 0;
+                $row['course_points'] = (int) ($coursePointsByCourse[$course->id] ?? 0);
+                $row['course_rank'] = $myRankEntry['rank'] ?? null;
+                $row['course_rank_total'] = count($ranking);
+            }
+
+            return $row;
+        })->values();
+
+        return response()->json([
+            'data' => $items,
+            'total' => $items->count(),
+            'missing_class' => $missingClass,
+            'class_label' => $classLabel,
+            'available_teachers' => $availableTeachers,
+            'available_semesters' => $availableSemesters,
+        ]);
     }
 
     public function store(Request $request)
@@ -91,7 +157,6 @@ class CourseController extends Controller
             'formateur_id' => 'nullable|integer|exists:users,id',
         ]);
 
-        // Seul l'admin peut attribuer le cours à un autre enseignant
         if ($user->isAdmin() && ! empty($data['formateur_id'])) {
             $target = User::findOrFail($data['formateur_id']);
             abort_unless(in_array($target->role, ['formateur', 'admin'], true), 422, 'Le responsable doit être un enseignant.');
@@ -109,7 +174,7 @@ class CourseController extends Controller
         }
 
         $data['formateur_id'] = $ownerId;
-        $course = Course::create($data)->load('formateur:id,name');
+        $course = Course::create($data)->load('formateur:id,name,avatar');
 
         return response()->json(array_merge($course->toArray(), [
             'warnings' => $warnings,
@@ -120,14 +185,47 @@ class CourseController extends Controller
     {
         $user = $request->user('sanctum') ?? $request->user();
 
-        // Isolation stricte : un enseignant ne peut pas ouvrir le cours d'un autre enseignant
-        if ($user?->isFormateur() && $course->formateur_id !== $user->id) {
-            abort(403, 'Accès refusé : ce cours appartient à un autre enseignant.');
-        }
+        $this->authorizeCourseAccess($user, $course);
 
-        $course->load(['modules.lessons', 'modules.quizzes.questions.answers', 'formateur:id,name']);
+        $course->load(['modules.lessons', 'modules.quizzes.questions.answers', 'formateur:id,name,avatar']);
 
         return response()->json($course);
+    }
+
+    /**
+     * Espace privé d'une matière : uniquement cet enseignant, les camarades inscrits,
+     * le classement de la matière (points de CE cours uniquement) et les messages de cette matière.
+     * Aucun email, note, score de risque ni alerte d'un autre apprenant n'est exposé.
+     */
+    public function space(Request $request, Course $course, GamificationService $gamification)
+    {
+        $user = $request->user();
+        $this->authorizeCourseAccess($user, $course);
+
+        $course->load('formateur:id,name,avatar');
+        $ranking = $gamification->buildCourseRanking($course);
+        $myRankEntry = collect($ranking)->firstWhere('id', $user->id);
+
+        $messages = PedagogicalIntervention::where('course_id', $course->id)
+            ->where('student_id', $user->id)
+            ->with('teacher:id,name,avatar')
+            ->orderByDesc('created_at')
+            ->get();
+
+        return response()->json([
+            'course_id' => $course->id,
+            'course_title' => $course->title,
+            'semestre' => $course->semestre,
+            'teacher' => $course->formateur ? [
+                'id' => $course->formateur->id,
+                'name' => $course->formateur->name,
+                'avatar' => $course->formateur->avatar,
+            ] : null,
+            'ranking' => $ranking,
+            'classmates' => $ranking, // mêmes champs publics stricts (aucun email/note/risque)
+            'my_rank' => $myRankEntry,
+            'messages' => $messages,
+        ]);
     }
 
     public function update(Request $request, Course $course)
@@ -151,7 +249,6 @@ class CourseController extends Controller
 
         $warnings = [];
 
-        // Réattribution à un autre enseignant (réservé à l'admin)
         if (array_key_exists('formateur_id', $data)) {
             if ($user->isAdmin() && (int) $data['formateur_id'] !== (int) $course->formateur_id) {
                 $target = User::findOrFail($data['formateur_id']);
@@ -170,7 +267,7 @@ class CourseController extends Controller
         }
 
         $course->update($data);
-        $course->load('formateur:id,name');
+        $course->load('formateur:id,name,avatar');
 
         return response()->json(array_merge($course->toArray(), [
             'warnings' => $warnings,
@@ -199,6 +296,30 @@ class CourseController extends Controller
         $course->update(['is_live' => false]);
 
         return response()->json($course);
+    }
+
+    private function authorizeCourseAccess(?User $user, Course $course): void
+    {
+        // Isolation stricte entre enseignants
+        if ($user?->isFormateur() && $course->formateur_id !== $user->id) {
+            abort(403, 'Accès refusé : ce cours appartient à un autre enseignant.');
+        }
+
+        // Isolation stricte entre classes pour les apprenants (exception : cours déjà inscrit)
+        if ($user?->isApprenant()) {
+            $alreadyEnrolled = Enrollment::where('user_id', $user->id)
+                ->where('course_id', $course->id)
+                ->exists();
+
+            if (! $alreadyEnrolled) {
+                if (empty($user->filiere) || empty($user->niveau)) {
+                    abort(403, "Votre classe n'est pas encore définie, contactez l'administration.");
+                }
+                if ($course->filiere !== $user->filiere || $course->niveau !== $user->niveau) {
+                    abort(403, 'Accès refusé : ce cours appartient à une autre classe.');
+                }
+            }
+        }
     }
 
     private function checkCourseLimits(int $instructorId, ?string $category, ?int $excludeCourseId = null): array

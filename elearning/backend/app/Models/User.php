@@ -96,6 +96,11 @@ class User extends Authenticatable
         return $this->hasMany(ActivityLog::class);
     }
 
+    public function pointTransactions()
+    {
+        return $this->hasMany(PointTransaction::class);
+    }
+
     /** Nombre de jours d'inactivité depuis la dernière action */
     public function daysInactive(): int
     {

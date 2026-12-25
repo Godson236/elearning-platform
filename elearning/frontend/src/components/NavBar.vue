@@ -20,7 +20,9 @@ async function handleLogout() {
       </RouterLink>
 
       <div class="hidden md:flex items-center gap-6 text-sm">
-        <RouterLink to="/catalogue" class="hover:text-accent-400 transition">Catalogue</RouterLink>
+        <RouterLink to="/catalogue" class="hover:text-accent-400 transition">
+          {{ auth.isApprenant ? 'Mes matières' : 'Catalogue' }}
+        </RouterLink>
         <template v-if="auth.isAuthenticated">
           <template v-if="auth.isPending">
             <RouterLink to="/en-attente" class="hover:text-accent-400 transition font-semibold text-amber-300">Statut du compte</RouterLink>

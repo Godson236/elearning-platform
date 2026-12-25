@@ -30,6 +30,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/leaderboard', [AuthController::class, 'leaderboard']);
 
         // --- Cours (création/édition réservée formateur/admin, vérifiée dans le contrôleur) ---
+        Route::get('/courses/{course}/space', [CourseController::class, 'space']);
         Route::post('/courses', [CourseController::class, 'store']);
         Route::put('/courses/{course}', [CourseController::class, 'update']);
         Route::delete('/courses/{course}', [CourseController::class, 'destroy']);
@@ -77,6 +78,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/admin/users', [\App\Http\Controllers\Api\UserController::class, 'store']);
         Route::post('/admin/users/{user}/approve', [\App\Http\Controllers\Api\UserController::class, 'approve']);
         Route::post('/admin/users/{user}/reject', [\App\Http\Controllers\Api\UserController::class, 'reject']);
+        Route::patch('/admin/users/{user}/class', [\App\Http\Controllers\Api\UserController::class, 'updateClass']);
         Route::delete('/admin/users/{user}', [\App\Http\Controllers\Api\UserController::class, 'destroy']);
 
         // --- Tableau de bord formateur ---

@@ -40,6 +40,31 @@ class UserController extends Controller
         return response()->json($instructors);
     }
 
+    /** Seul l'administrateur peut modifier la filière / le niveau / le semestre d'un apprenant. */
+    public function updateClass(Request $request, User $user)
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Action réservée à l\'administrateur.');
+
+        $data = $request->validate([
+            'filiere' => 'required|string|max:100',
+            'niveau' => 'required|string|max:50',
+            'semestre' => 'nullable|in:S1,S2',
+        ]);
+
+        $user->update([
+            'filiere' => $data['filiere'],
+            'niveau' => $data['niveau'],
+            'semestre' => $data['semestre'] ?? $user->semestre ?? 'S1',
+        ]);
+
+        $user->loadCount(['coursesCreated', 'enrollments']);
+
+        return response()->json([
+            'message' => "La classe de {$user->name} a été mise à jour ({$user->niveau}, {$user->filiere}).",
+            'user' => $user,
+        ]);
+    }
+
     /** Valide le compte d'un utilisateur (réservé aux admins). */
     public function approve(Request $request, User $user)
     {

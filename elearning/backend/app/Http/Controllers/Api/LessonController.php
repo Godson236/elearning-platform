@@ -14,10 +14,19 @@ class LessonController extends Controller
     /** Détail d'une leçon (pour l'apprenant qui la consulte). */
     public function show(Request $request, Lesson $lesson)
     {
-        $lesson->load('module.course:id,title,formateur_id');
+        $lesson->load('module.course:id,title,formateur_id,filiere,niveau');
+        $course = $lesson->module->course;
+        $user = $request->user();
 
-        if ($request->user()?->isFormateur() && $lesson->module->course->formateur_id !== $request->user()->id) {
+        if ($user?->isFormateur() && $course->formateur_id !== $user->id) {
             abort(403, 'Accès refusé : cette leçon appartient à un autre enseignant.');
+        }
+
+        if ($user?->isApprenant()) {
+            $enrolled = \App\Models\Enrollment::where('user_id', $user->id)->where('course_id', $course->id)->exists();
+            if (! $enrolled && (empty($user->filiere) || empty($user->niveau) || $course->filiere !== $user->filiere || $course->niveau !== $user->niveau)) {
+                abort(403, 'Accès refusé : cette leçon appartient à une autre classe.');
+            }
         }
 
         return response()->json($lesson);
@@ -92,7 +101,7 @@ class LessonController extends Controller
         $course = $lesson->module->course;
         $enrollment = $gamification->recalculateProgress($user, $course);
         $gamification->logActivity($user, 'lesson_completed', "Leçon terminée : {$lesson->title}");
-        $gamification->awardPoints($user, 5); // petit bonus par leçon
+        $gamification->awardPoints($user, 5, $course, 'lesson_completed', $lesson->id); // petit bonus lié au cours
 
         return response()->json([
             'message' => 'Leçon marquée comme terminée.',

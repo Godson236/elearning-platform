@@ -54,11 +54,9 @@ class QuizController extends Controller
     {
         $quiz->load(['questions' => function ($q) {
             $q->orderBy('order');
-        }, 'questions.answers:id,question_id,answer_text', 'module:id,course_id,title', 'module.course:id,formateur_id']);
+        }, 'questions.answers:id,question_id,answer_text', 'module:id,course_id,title', 'module.course:id,formateur_id,filiere,niveau']);
 
-        if ($request->user()?->isFormateur() && $quiz->module->course->formateur_id !== $request->user()->id) {
-            abort(403, 'Accès refusé : ce quiz appartient à un autre enseignant.');
-        }
+        $this->authorizeQuizAccess($request->user(), $quiz);
 
         $activeAttempt = null;
         if ($request->user()) {
@@ -134,9 +132,7 @@ class QuizController extends Controller
     /** Démarre (ou reprend) une tentative d'examen surveillé avec chrono côté serveur. */
     public function startAttempt(Request $request, Quiz $quiz)
     {
-        if ($request->user()?->isFormateur() && $quiz->module->course->formateur_id !== $request->user()->id) {
-            abort(403, 'Accès refusé : cet examen appartient à un autre enseignant.');
-        }
+        $this->authorizeQuizAccess($request->user(), $quiz);
 
         $data = $request->validate([
             'camera_consented' => 'nullable|boolean',
@@ -224,9 +220,7 @@ class QuizController extends Controller
      */
     public function submit(Request $request, Quiz $quiz, GamificationService $gamification)
     {
-        if ($request->user()?->isFormateur() && $quiz->module->course->formateur_id !== $request->user()->id) {
-            abort(403, 'Accès refusé : ce quiz appartient à un autre enseignant.');
-        }
+        $this->authorizeQuizAccess($request->user(), $quiz);
 
         $data = $request->validate([
             'attempt_id' => 'nullable|integer|exists:quiz_attempts,id',
@@ -328,7 +322,13 @@ class QuizController extends Controller
         );
 
         if (! $needsReview && $passed) {
-            $gamification->awardPoints($user, max(10, (int) round($percent / 2)));
+            $gamification->awardPoints(
+                $user,
+                max(10, (int) round($percent / 2)),
+                $quiz->module->course,
+                'quiz_passed',
+                $attempt->id
+            );
         }
 
         $gamification->recalculateProgress($user, $quiz->module->course);
@@ -344,6 +344,21 @@ class QuizController extends Controller
             'expired_on_server' => $isExpired,
             'tab_switch_count' => $attempt->tab_switch_count,
         ]);
+    }
+
+    private function authorizeQuizAccess($user, Quiz $quiz): void
+    {
+        $course = $quiz->module->course;
+        if ($user?->isFormateur() && $course->formateur_id !== $user->id) {
+            abort(403, 'Accès refusé : ce quiz appartient à un autre enseignant.');
+        }
+
+        if ($user?->isApprenant()) {
+            $enrolled = \App\Models\Enrollment::where('user_id', $user->id)->where('course_id', $course->id)->exists();
+            if (! $enrolled && (empty($user->filiere) || empty($user->niveau) || $course->filiere !== $user->filiere || $course->niveau !== $user->niveau)) {
+                abort(403, 'Accès refusé : ce quiz appartient à une autre classe.');
+            }
+        }
     }
 
     private function syncQuestions(Quiz $quiz, array $questions): void

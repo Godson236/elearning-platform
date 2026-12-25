@@ -343,7 +343,13 @@ class DashboardController extends Controller
         ]);
 
         if ($passed) {
-            $gamification->awardPoints($attempt->user, max(10, (int) round($percent / 2)));
+            $gamification->awardPoints(
+                $attempt->user,
+                max(10, (int) round($percent / 2)),
+                $course,
+                'quiz_passed',
+                $attempt->id
+            );
         }
 
         $gamification->recalculateProgress($attempt->user, $course);

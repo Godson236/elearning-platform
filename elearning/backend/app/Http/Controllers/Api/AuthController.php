@@ -125,19 +125,79 @@ class AuthController extends Controller
         $user->next_badge = $gamification->computeNextBadgeProgress($user);
         $user->badges_progress = $gamification->computeAllBadgeProgress($user);
 
+        // Informations de classe (pour "Ma classe : Licence 3, Génie logiciel")
+        $user->class_label = $gamification->formatClassLabel($user->niveau, $user->filiere);
+        if ($user->isApprenant() && $user->filiere && $user->niveau) {
+            $user->classmates_count = User::where('role', 'apprenant')
+                ->where('status', 'approved')
+                ->where('filiere', $user->filiere)
+                ->where('niveau', $user->niveau)
+                ->where('id', '!=', $user->id)
+                ->count();
+        } else {
+            $user->classmates_count = 0;
+        }
+
         return response()->json($user);
     }
 
-    public function leaderboard()
+    /**
+     * Classement de la classe de l'apprenant connecté (aucun classement général global).
+     * Expose uniquement les champs publics : id, name, avatar, level, badges, points, rank.
+     */
+    public function leaderboard(Request $request, GamificationService $gamification)
     {
-        $users = User::where('role', 'apprenant')
+        $user = $request->user();
+
+        if (! $user->filiere || ! $user->niveau) {
+            return response()->json([
+                'missing_class' => true,
+                'class_label' => null,
+                'classmates_count' => 0,
+                'class_size' => 0,
+                'top' => [],
+                'my_entry' => null,
+            ]);
+        }
+
+        $classStudents = User::with('badges:id,name,icon')
+            ->where('role', 'apprenant')
             ->where('status', 'approved')
+            ->where('filiere', $user->filiere)
+            ->where('niveau', $user->niveau)
             ->orderByDesc('points')
-            ->limit(5)
-            ->select('id', 'name', 'points')
+            ->orderBy('name')
             ->get();
 
-        return response()->json($users);
+        $allRanked = [];
+        $myEntry = null;
+        $inTop5 = false;
+
+        foreach ($classStudents as $idx => $student) {
+            $rank = $idx + 1;
+            $entry = $gamification->publicStudentPayload($student, (int) $student->points, $rank);
+            if ($idx < 5) {
+                $allRanked[] = $entry;
+                if ($student->id === $user->id) {
+                    $inTop5 = true;
+                }
+            }
+            if ($student->id === $user->id) {
+                $myEntry = $entry;
+            }
+        }
+
+        return response()->json([
+            'missing_class' => false,
+            'class_label' => $gamification->formatClassLabel($user->niveau, $user->filiere),
+            'filiere' => $user->filiere,
+            'niveau' => $user->niveau,
+            'class_size' => $classStudents->count(),
+            'classmates_count' => max(0, $classStudents->count() - ($user->isApprenant() ? 1 : 0)),
+            'top' => $allRanked,
+            'my_entry' => $inTop5 ? null : $myEntry,
+            'me' => $myEntry,
+        ]);
     }
 
     public function myInterventions(Request $request)

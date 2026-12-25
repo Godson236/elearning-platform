@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
             CredibleDemoUpdateSeeder::class,
             RichContentAndExamSeeder::class,
             MultiInstructorSeeder::class,
+            ClassroomLayoutSeeder::class,
         ]);
     }
 }

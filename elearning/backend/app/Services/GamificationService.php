@@ -8,6 +8,7 @@ use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Lesson;
+use App\Models\PointTransaction;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
@@ -175,10 +176,116 @@ class GamificationService
         $user->forceFill(['last_activity_at' => now()])->save();
     }
 
-    /** Ajoute des points à l'utilisateur puis vérifie l'obtention de nouveaux badges. */
-    public function awardPoints(User $user, int $points): void
+    /** Formate l'intitulé lisible d'une classe (ex : "Licence 3, Génie logiciel"). */
+    public function formatClassLabel(?string $niveau, ?string $filiere): ?string
     {
+        if (empty($niveau) || empty($filiere)) {
+            return null;
+        }
+
+        $niveauLabels = [
+            'L1' => 'Licence 1',
+            'L2' => 'Licence 2',
+            'L3' => 'Licence 3',
+            'M1' => 'Master 1',
+            'M2' => 'Master 2',
+        ];
+
+        $niv = $niveauLabels[$niveau] ?? $niveau;
+
+        return "{$niv}, {$filiere}";
+    }
+
+    /** Projection publique stricte d'un camarade (aucun email, note, risque ni alerte). */
+    public function publicStudentPayload(User $student, int $points, int $rank): array
+    {
+        $level = $this->computeLevel((int) $student->points);
+
+        return [
+            'id' => $student->id,
+            'name' => $student->name,
+            'avatar' => $student->avatar,
+            'level' => $level['name'],
+            'level_icon' => $level['icon'],
+            'badges' => $student->badges->map(fn ($b) => [
+                'id' => $b->id,
+                'name' => $b->name,
+                'icon' => $b->icon,
+            ])->values()->all(),
+            'points' => $points,
+            'rank' => $rank,
+        ];
+    }
+
+    /**
+     * Calcule le classement d'une matière à partir des points gagnés DANS ce cours (point_transactions).
+     * Exclut strictement tout apprenant d'une autre classe si le cours a une filière et un niveau.
+     */
+    public function buildCourseRanking(Course $course): array
+    {
+        $enrolledIds = Enrollment::where('course_id', $course->id)->pluck('user_id');
+
+        $studentsQuery = User::with('badges:id,name,icon')
+            ->whereIn('id', $enrolledIds)
+            ->where('role', 'apprenant')
+            ->where('status', 'approved');
+
+        if (! empty($course->filiere) && ! empty($course->niveau)) {
+            $studentsQuery->where('filiere', $course->filiere)
+                ->where('niveau', $course->niveau);
+        }
+
+        $students = $studentsQuery->get();
+
+        $pointsByUser = PointTransaction::where('course_id', $course->id)
+            ->selectRaw('user_id, SUM(points) as total_points')
+            ->groupBy('user_id')
+            ->pluck('total_points', 'user_id');
+
+        $sorted = $students->map(function (User $s) use ($pointsByUser) {
+            return [
+                'student' => $s,
+                'course_points' => (int) ($pointsByUser[$s->id] ?? 0),
+            ];
+        })->sortBy([
+            ['course_points', 'desc'],
+            fn ($a, $b) => strcmp($a['student']->name, $b['student']->name),
+        ])->values();
+
+        $ranking = [];
+        foreach ($sorted as $idx => $entry) {
+            $ranking[] = $this->publicStudentPayload($entry['student'], $entry['course_points'], $idx + 1);
+        }
+
+        return $ranking;
+    }
+
+    /**
+     * Ajoute des points à l'utilisateur (total global de la classe) ET enregistre la transaction
+     * liée au cours pour le classement par matière.
+     */
+    public function awardPoints(
+        User $user,
+        int $points,
+        ?Course $course = null,
+        string $source = 'bonus',
+        ?int $referenceId = null
+    ): void {
+        if ($points <= 0) {
+            return;
+        }
+
         $user->increment('points', $points);
+
+        PointTransaction::create([
+            'user_id' => $user->id,
+            'course_id' => $course?->id,
+            'points' => $points,
+            'source' => $source,
+            'reference_id' => $referenceId,
+            'created_at' => now(),
+        ]);
+
         $this->checkBadges($user->fresh());
     }
 
@@ -265,7 +372,7 @@ class GamificationService
 
         if ($enrolledFullCourse && $fullCoursePercent >= 100 && ! $enrollment->completed_at) {
             $enrollment->completed_at = now();
-            $this->awardPoints($user, $course->points_reward);
+            $this->awardPoints($user, (int) $course->points_reward, $course, 'course_completed', $course->id);
             $this->issueCertificate($user, $course);
         }
 

@@ -43,6 +43,39 @@ const userToReject = ref(null)
 const rejectReason = ref('')
 const rejecting = ref(false)
 
+// Modal modification classe (réservé admin)
+const showClassModal = ref(false)
+const userToEditClass = ref(null)
+const classForm = ref({ filiere: 'Génie logiciel', niveau: 'L3', semestre: 'S1' })
+const savingClass = ref(false)
+
+function openClassModal(user) {
+  userToEditClass.value = user
+  classForm.value = {
+    filiere: user.filiere || 'Génie logiciel',
+    niveau: user.niveau || 'L3',
+    semestre: user.semestre || 'S1',
+  }
+  showClassModal.value = true
+}
+
+async function saveUserClass() {
+  if (!userToEditClass.value) return
+  savingClass.value = true
+  try {
+    const { data } = await api.patch(`/admin/users/${userToEditClass.value.id}/class`, classForm.value)
+    const idx = users.value.findIndex(u => u.id === userToEditClass.value.id)
+    if (idx !== -1) users.value[idx] = data.user
+    toast.success(data.message || 'Classe mise à jour.')
+    showClassModal.value = false
+    userToEditClass.value = null
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'Erreur lors de la mise à jour de la classe.')
+  } finally {
+    savingClass.value = false
+  }
+}
+
 // Suivi de l'action en cours par utilisateur
 const processingUserId = ref(null)
 
@@ -385,6 +418,13 @@ onMounted(() => {
               <td class="py-4 px-6 text-right">
                 <div v-if="user.id !== auth.user.id" class="flex items-center justify-end gap-1.5 flex-wrap">
                   <button
+                    v-if="user.role === 'apprenant'"
+                    @click="openClassModal(user)"
+                    class="px-2.5 py-1 bg-primary-50 text-primary-700 border border-primary-200 rounded-lg hover:bg-primary-100 transition text-xs font-semibold"
+                  >
+                    Classe
+                  </button>
+                  <button
                     v-if="user.status === 'pending' || user.status === 'rejected'"
                     @click="approveUser(user)"
                     :disabled="processingUserId === user.id"
@@ -412,6 +452,57 @@ onMounted(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Modal Modification Classe (Admin uniquement) -->
+    <div v-if="showClassModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 relative border border-slate-100">
+        <button @click="showClassModal = false" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-lg">✕</button>
+
+        <h3 class="text-lg font-bold text-slate-900 mb-1">Modifier la classe</h3>
+        <p class="text-xs text-slate-500 mb-4">
+          Seul l'administrateur peut modifier la filière et le niveau de <strong>{{ userToEditClass?.name }}</strong>.
+        </p>
+
+        <form @submit.prevent="saveUserClass" class="space-y-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Filière</label>
+            <select v-model="classForm.filiere" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="Génie logiciel">Génie logiciel</option>
+              <option value="Génie Informatique">Génie Informatique</option>
+              <option value="Bases de Données">Bases de Données</option>
+              <option value="Développement">Développement</option>
+              <option value="Réseaux">Réseaux</option>
+              <option value="Sécurité">Sécurité</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Niveau</label>
+            <select v-model="classForm.niveau" required class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="L1">Licence 1 (L1)</option>
+              <option value="L2">Licence 2 (L2)</option>
+              <option value="L3">Licence 3 (L3)</option>
+              <option value="M1">Master 1 (M1)</option>
+              <option value="M2">Master 2 (M2)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600 uppercase tracking-wide">Semestre</label>
+            <select v-model="classForm.semestre" class="input mt-1 bg-slate-50 border-slate-200 focus:bg-white">
+              <option value="S1">Semestre 1 (S1)</option>
+              <option value="S2">Semestre 2 (S2)</option>
+            </select>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showClassModal = false" class="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold hover:bg-slate-50 transition">
+              Annuler
+            </button>
+            <button type="submit" :disabled="savingClass" class="btn btn-primary px-5 py-2 rounded-xl text-sm font-semibold">
+              {{ savingClass ? 'Enregistrement...' : 'Enregistrer' }}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
 

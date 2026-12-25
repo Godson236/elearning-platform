@@ -16,12 +16,12 @@ class EnrollmentController extends Controller
      * Calcule séparément par cours : note moyenne, tentatives, jours d'inactivité et score de risque.
      * Les points XP restent communs (globaux) à tous les cours.
      */
-    public function myCourses(Request $request)
+    public function myCourses(Request $request, GamificationService $gamification)
     {
         $user = $request->user();
 
         $enrollments = Enrollment::with([
-            'course.formateur:id,name',
+            'course.formateur:id,name,avatar',
             'course.modules.quizzes:id,module_id',
             'selectedModules:id,title',
         ])
@@ -36,7 +36,7 @@ class EnrollmentController extends Controller
             ->get()
             ->groupBy('quiz_id');
 
-        $enriched = $enrollments->map(function (Enrollment $enrollment) use ($attemptsByQuiz) {
+        $enriched = $enrollments->map(function (Enrollment $enrollment) use ($attemptsByQuiz, $gamification, $user) {
             $course = $enrollment->course;
             $quizIds = $course
                 ? $course->modules->flatMap(fn ($m) => $m->quizzes->pluck('id'))->all()
@@ -49,7 +49,6 @@ class EnrollmentController extends Controller
                 }
             }
 
-            // Exclure les copies rejetées uniquement? Non, inclure toutes les tentatives notées (pas les pending_review)
             $gradedAttempts = $courseAttempts->whereIn('review_status', ['graded', 'approved', 'rejected_zero']);
             $avgScore = $gradedAttempts->isNotEmpty()
                 ? round((float) $gradedAttempts->avg('score_percent'), 1)
@@ -58,7 +57,6 @@ class EnrollmentController extends Controller
             $lastActivity = $enrollment->last_activity_at ?? $enrollment->updated_at ?? $enrollment->created_at;
             $daysInactive = $lastActivity ? (int) max(0, $lastActivity->diffInDays(now())) : 0;
 
-            // Score de risque séparé par cours (0 = aucun risque, 100 = risque maximal)
             if ($enrollment->completed_at) {
                 $riskScore = 0;
             } else {
@@ -83,10 +81,17 @@ class EnrollmentController extends Controller
 
             $riskLevel = $riskScore >= 50 ? 'eleve' : ($riskScore >= 25 ? 'modere' : 'faible');
 
+            // Points & rang DANS cette matière uniquement
+            $ranking = $course ? $gamification->buildCourseRanking($course) : [];
+            $myRank = collect($ranking)->firstWhere('id', $user->id);
+
             $data = $enrollment->toArray();
             $data['course_average_score'] = $avgScore;
             $data['course_quiz_attempts_count'] = $courseAttempts->count();
             $data['course_pending_reviews_count'] = $courseAttempts->where('review_status', 'pending_review')->count();
+            $data['course_points'] = (int) ($myRank['points'] ?? 0);
+            $data['course_rank'] = $myRank['rank'] ?? null;
+            $data['course_rank_total'] = count($ranking);
             $data['days_inactive'] = $daysInactive;
             $data['risk_score'] = $riskScore;
             $data['risk_level'] = $riskLevel;
@@ -95,7 +100,6 @@ class EnrollmentController extends Controller
                 ? ($course ? $course->modules->count() : 0)
                 : $enrollment->selectedModules->count();
 
-            // Ne pas renvoyer la liste imbriquée modules.quizzes au client pour garder une réponse légère
             if (isset($data['course']['modules'])) {
                 unset($data['course']['modules']);
             }
@@ -110,20 +114,20 @@ class EnrollmentController extends Controller
     {
         $user = $request->user();
 
-        // Vérifier filière / niveau / semestre pour un apprenant (si déjà inscrit, on ne bloque pas)
+        // Vérifier filière / niveau pour un apprenant (exception : cours déjà inscrit)
         $alreadyEnrolled = Enrollment::where('user_id', $user->id)->where('course_id', $course->id)->exists();
         if (! $alreadyEnrolled && $user->isApprenant()) {
-            $missing = array_filter(['filiere', 'niveau', 'semestre'], fn ($f) => empty($user->{$f}));
-            if (empty($missing)) {
-                $matches = $course->filiere === $user->filiere
-                    && $course->niveau === $user->niveau
-                    && $course->semestre === $user->semestre;
+            if (empty($user->filiere) || empty($user->niveau)) {
+                return response()->json([
+                    'message' => "Votre classe n'est pas encore définie, contactez l'administration.",
+                ], 403);
+            }
 
-                if (! $matches) {
-                    return response()->json([
-                        'message' => "Ce cours n'est pas disponible pour votre parcours ({$user->filiere} / {$user->niveau} / {$user->semestre}).",
-                    ], 403);
-                }
+            $matches = $course->filiere === $user->filiere && $course->niveau === $user->niveau;
+            if (! $matches) {
+                return response()->json([
+                    'message' => "Ce cours n'est pas disponible pour votre classe ({$user->niveau}, {$user->filiere}).",
+                ], 403);
             }
         }
 
