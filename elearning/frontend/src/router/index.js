@@ -5,6 +5,7 @@ const routes = [
   { path: '/', name: 'home', component: () => import('../views/Home.vue') },
   { path: '/login', name: 'login', component: () => import('../views/Login.vue'), meta: { guestOnly: true } },
   { path: '/register', name: 'register', component: () => import('../views/Register.vue'), meta: { guestOnly: true } },
+  { path: '/en-attente', name: 'pending-approval', component: () => import('../views/PendingApproval.vue'), meta: { requiresAuth: true } },
   { path: '/catalogue', name: 'catalogue', component: () => import('../views/CourseCatalog.vue') },
   { path: '/cours/:id', name: 'course-detail', component: () => import('../views/CourseDetail.vue'), props: true },
   { path: '/cours/:id/visioconference', name: 'live-classroom', component: () => import('../views/LiveClassroom.vue'), props: true, meta: { requiresAuth: true } },
@@ -40,7 +41,25 @@ router.beforeEach((to) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 
+  // Un compte en attente ne peut consulter que la page d'attente et le catalogue public
+  if (auth.isAuthenticated && auth.isPending) {
+    const allowedForPending = ['pending-approval', 'home', 'catalogue', 'course-detail']
+    if (!allowedForPending.includes(to.name)) {
+      return { name: 'pending-approval' }
+    }
+    return true
+  }
+
+  // Si le compte est déjà validé, on quitte la page d'attente vers son tableau de bord
+  if (auth.isAuthenticated && auth.isApproved && to.name === 'pending-approval') {
+    if (auth.user?.role === 'admin') return { name: 'admin-dashboard' }
+    if (auth.user?.role === 'formateur') return { name: 'instructor-dashboard' }
+    return { name: 'student-dashboard' }
+  }
+
   if (to.meta.guestOnly && auth.isAuthenticated) {
+    if (auth.user?.role === 'admin') return { name: 'admin-dashboard' }
+    if (auth.user?.role === 'formateur') return { name: 'instructor-dashboard' }
     return { name: 'student-dashboard' }
   }
 

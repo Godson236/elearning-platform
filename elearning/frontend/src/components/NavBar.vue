@@ -22,19 +22,25 @@ async function handleLogout() {
       <div class="hidden md:flex items-center gap-6 text-sm">
         <RouterLink to="/catalogue" class="hover:text-accent-400 transition">Catalogue</RouterLink>
         <template v-if="auth.isAuthenticated">
-          <RouterLink v-if="auth.isApprenant" to="/tableau-de-bord" class="hover:text-accent-400 transition">Mes cours</RouterLink>
-          <RouterLink v-if="auth.isApprenant" to="/badges" class="hover:text-accent-400 transition">Badges</RouterLink>
-          <RouterLink v-if="auth.isApprenant" to="/certificats" class="hover:text-accent-400 transition">Certificats</RouterLink>
-          <RouterLink to="/calendrier" class="hover:text-accent-400 transition">Calendrier</RouterLink>
-          <RouterLink v-if="auth.isFormateur" to="/formateur" class="hover:text-accent-400 transition">Espace formateur</RouterLink>
-          <RouterLink v-if="auth.isAdmin" to="/admin" class="hover:text-accent-400 transition font-semibold text-accent-400">Espace admin</RouterLink>
+          <template v-if="auth.isPending">
+            <RouterLink to="/en-attente" class="hover:text-accent-400 transition font-semibold text-amber-300">Statut du compte</RouterLink>
+          </template>
+          <template v-else>
+            <RouterLink v-if="auth.isApprenant" to="/tableau-de-bord" class="hover:text-accent-400 transition">Mes cours</RouterLink>
+            <RouterLink v-if="auth.isApprenant" to="/badges" class="hover:text-accent-400 transition">Badges</RouterLink>
+            <RouterLink v-if="auth.isApprenant" to="/certificats" class="hover:text-accent-400 transition">Certificats</RouterLink>
+            <RouterLink to="/calendrier" class="hover:text-accent-400 transition">Calendrier</RouterLink>
+            <RouterLink v-if="auth.isFormateur" to="/formateur" class="hover:text-accent-400 transition">Espace formateur</RouterLink>
+            <RouterLink v-if="auth.isAdmin" to="/admin" class="hover:text-accent-400 transition font-semibold text-accent-400">Espace admin</RouterLink>
+          </template>
         </template>
 
       </div>
 
       <div class="flex items-center gap-3">
         <template v-if="auth.isAuthenticated">
-          <span v-if="auth.isApprenant" class="badge-pill">✨ {{ auth.user?.points || 0 }} pts</span>
+          <span v-if="auth.isPending" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-400/20 text-amber-200 border border-amber-300/30">⏳ En attente</span>
+          <span v-else-if="auth.isApprenant" class="badge-pill">✨ {{ auth.user?.points || 0 }} pts</span>
           <span class="text-sm hidden sm:inline">{{ auth.user?.name }}</span>
           <button @click="handleLogout" class="btn btn-outline !border-white !text-white hover:!bg-white/10 !py-1.5 !px-3 text-sm">
             Déconnexion

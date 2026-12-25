@@ -13,7 +13,9 @@ class AuthController extends Controller
 {
     public function register(Request $request)
     {
-        $validator = Validator::make($request->all(), [
+        $role = $request->input('role', 'apprenant');
+
+        $validator = Validator::make(array_merge($request->all(), ['role' => $role]), [
             'name' => 'required|string|max:255',
             'email' => [
                 'required',
@@ -44,10 +46,11 @@ class AuthController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
-            'role' => $request->role ?? 'apprenant',
-            'matricule' => $request->role === 'apprenant' ? $request->matricule : null,
-            'filiere' => $request->role === 'apprenant' ? $request->filiere : null,
-            'niveau' => $request->role === 'apprenant' ? $request->niveau : null,
+            'role' => 'apprenant',
+            'status' => 'pending',
+            'matricule' => $request->matricule,
+            'filiere' => $request->filiere,
+            'niveau' => $request->niveau,
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -55,6 +58,7 @@ class AuthController extends Controller
         return response()->json([
             'user' => $user,
             'token' => $token,
+            'message' => 'Votre compte a été créé et est en attente de validation par un administrateur.',
         ], 201);
     }
 
@@ -76,7 +80,17 @@ class AuthController extends Controller
             return response()->json(['message' => 'Identifiants invalides.'], 401);
         }
 
-        $gamification->logActivity($user, 'login', 'Connexion réussie');
+        if ($user->isRejected()) {
+            return response()->json([
+                'message' => 'Votre demande d\'inscription a été refusée par l\'administrateur.',
+                'status' => 'rejected',
+                'rejection_reason' => $user->rejection_reason,
+            ], 403);
+        }
+
+        if ($user->isApproved()) {
+            $gamification->logActivity($user, 'login', 'Connexion réussie');
+        }
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
@@ -108,6 +122,7 @@ class AuthController extends Controller
     public function leaderboard()
     {
         $users = User::where('role', 'apprenant')
+            ->where('status', 'approved')
             ->orderByDesc('points')
             ->limit(5)
             ->select('id', 'name', 'points')

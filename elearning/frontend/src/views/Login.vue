@@ -11,13 +11,20 @@ const toast = useToastStore()
 
 const form = ref({ email: '', password: '' })
 const errors = ref({})
+const rejectionReason = ref('')
 const loading = ref(false)
 
 async function submit() {
   loading.value = true
   errors.value = {}
+  rejectionReason.value = ''
   try {
     const data = await auth.login(form.value)
+    if (data.user.status === 'pending') {
+      toast.info('Votre compte est en attente de validation par un administrateur.')
+      router.push('/en-attente')
+      return
+    }
     toast.success(`Ravi de vous revoir, ${data.user.name} !`)
     const redirect = route.query.redirect || (
       data.user.role === 'apprenant' 
@@ -27,6 +34,7 @@ async function submit() {
     router.push(redirect)
 
   } catch (e) {
+    rejectionReason.value = e.response?.data?.rejection_reason || ''
     errors.value = e.response?.data?.errors || { general: [e.response?.data?.message || 'Erreur de connexion'] }
     toast.error(errors.value.general?.[0] || 'Erreur lors de la connexion.')
   } finally {
@@ -49,8 +57,11 @@ async function submit() {
         <p class="text-xs text-slate-400 mt-1">Plateforme E-Learning Interactive</p>
       </div>
 
-      <div v-if="errors.general" class="bg-red-50 text-red-700 text-xs rounded-xl p-3.5 mb-5 border border-red-100">
-        ⚠️ {{ errors.general[0] }}
+      <div v-if="errors.general" class="bg-red-50 text-red-700 text-xs rounded-xl p-3.5 mb-5 border border-red-100 space-y-1">
+        <p class="font-semibold">⚠️ {{ errors.general[0] }}</p>
+        <p v-if="rejectionReason" class="text-red-600">
+          <strong>Motif :</strong> {{ rejectionReason }}
+        </p>
       </div>
 
       <form @submit.prevent="submit" class="space-y-5">

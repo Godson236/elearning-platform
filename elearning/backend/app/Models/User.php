@@ -13,7 +13,8 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable;
 
     protected $fillable = [
-        'name', 'email', 'password', 'role', 'avatar', 'points', 'last_activity_at', 'matricule', 'filiere', 'niveau',
+        'name', 'email', 'password', 'role', 'status', 'rejection_reason', 'approved_at', 'approved_by',
+        'avatar', 'points', 'last_activity_at', 'matricule', 'filiere', 'niveau',
     ];
 
     protected $hidden = [
@@ -24,9 +25,30 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'approved_at' => 'datetime',
             'last_activity_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    public function isPending(): bool
+    {
+        return $this->status === 'pending';
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->status === 'approved';
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->status === 'rejected';
+    }
+
+    public function approvedBy()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     public function isAdmin(): bool

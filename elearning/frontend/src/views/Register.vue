@@ -8,7 +8,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const toast = useToastStore()
 
-const form = ref({ name: '', email: '', password: '', password_confirmation: '', role: 'apprenant', filiere: '', niveau: '' })
+const form = ref({ name: '', email: '', password: '', password_confirmation: '', role: 'apprenant', matricule: '', filiere: '', niveau: '' })
 const errors = ref({})
 const loading = ref(false)
 
@@ -17,6 +17,11 @@ async function submit() {
   errors.value = {}
   try {
     const data = await auth.register(form.value)
+    if (data.user.status === 'pending') {
+      toast.info(data.message || 'Votre compte a été créé et est en attente de validation par un administrateur.')
+      router.push('/en-attente')
+      return
+    }
     toast.success(`Bienvenue sur la plateforme, ${data.user.name} !`)
     router.push(data.user.role === 'apprenant' ? '/tableau-de-bord' : '/formateur')
   } catch (e) {
@@ -40,6 +45,12 @@ async function submit() {
         <img src="/logo-isi.png" alt="ISI Logo" class="h-16 w-auto object-contain bg-white rounded-xl shadow-sm p-1.5 border border-slate-100 mb-4" />
         <h1 class="text-2xl font-display font-bold text-primary-900">Créer un compte</h1>
         <p class="text-xs text-slate-400 mt-1">Rejoignez la plateforme d'apprentissage</p>
+      </div>
+
+      <!-- Notice de validation admin -->
+      <div class="bg-amber-50 border border-amber-200/70 text-amber-800 text-xs rounded-xl p-3 mb-5 flex items-start gap-2">
+        <span>⏳</span>
+        <span>Après inscription, votre compte devra être <strong>validé par un administrateur</strong> avant d'accéder à votre tableau de bord.</span>
       </div>
 
       <form @submit.prevent="submit" class="space-y-4">

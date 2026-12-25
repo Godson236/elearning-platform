@@ -13,11 +13,69 @@ class UserController extends Controller
     {
         abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
 
-        $users = User::withCount(['coursesCreated', 'enrollments'])
+        $query = User::withCount(['coursesCreated', 'enrollments']);
+
+        if ($request->filled('status') && in_array($request->status, ['pending', 'approved', 'rejected'], true)) {
+            $query->where('status', $request->status);
+        }
+
+        $users = $query
+            ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END")
             ->latest()
             ->get();
 
         return response()->json($users);
+    }
+
+    /** Valide le compte d'un utilisateur (réservé aux admins). */
+    public function approve(Request $request, User $user)
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
+
+        $user->update([
+            'status' => 'approved',
+            'rejection_reason' => null,
+            'approved_at' => now(),
+            'approved_by' => $request->user()->id,
+        ]);
+
+        $user->loadCount(['coursesCreated', 'enrollments']);
+
+        return response()->json([
+            'message' => "Le compte de {$user->name} a été validé avec succès.",
+            'user' => $user,
+        ]);
+    }
+
+    /** Refuse le compte d'un utilisateur (réservé aux admins). */
+    public function reject(Request $request, User $user)
+    {
+        abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
+
+        if ($request->user()->id === $user->id) {
+            return response()->json(['message' => 'Vous ne pouvez pas refuser votre propre compte administrateur.'], 400);
+        }
+
+        $data = $request->validate([
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $user->update([
+            'status' => 'rejected',
+            'rejection_reason' => $data['reason'] ?? null,
+            'approved_at' => null,
+            'approved_by' => $request->user()->id,
+        ]);
+
+        // Révoquer tous les jetons d'accès actifs
+        $user->tokens()->delete();
+
+        $user->loadCount(['coursesCreated', 'enrollments']);
+
+        return response()->json([
+            'message' => "Le compte de {$user->name} a été refusé.",
+            'user' => $user,
+        ]);
     }
 
     /** Supprime un utilisateur (réservé aux admins). */
@@ -70,6 +128,9 @@ class UserController extends Controller
             'email' => $request->email,
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
             'role' => $request->role,
+            'status' => 'approved',
+            'approved_at' => now(),
+            'approved_by' => $request->user()->id,
             'matricule' => $request->role === 'apprenant' ? $request->matricule : null,
             'filiere' => $request->role === 'apprenant' ? $request->filiere : null,
             'niveau' => $request->role === 'apprenant' ? $request->niveau : null,
@@ -85,7 +146,9 @@ class UserController extends Controller
     {
         abort_unless($request->user()->isAdmin(), 403, 'Action non autorisée.');
 
-        $students_count = User::where('role', 'apprenant')->count();
+        $students_count = User::where('role', 'apprenant')->where('status', 'approved')->count();
+        $pending_users_count = User::where('status', 'pending')->count();
+        $rejected_users_count = User::where('status', 'rejected')->count();
         $instructors_count = User::where('role', 'formateur')->count();
         $courses_count = \App\Models\Course::count();
         $live_courses_count = \App\Models\Course::where('is_live', true)->count();
@@ -94,6 +157,8 @@ class UserController extends Controller
 
         return response()->json([
             'students_count' => $students_count,
+            'pending_users_count' => $pending_users_count,
+            'rejected_users_count' => $rejected_users_count,
             'instructors_count' => $instructors_count,
             'courses_count' => $courses_count,
             'live_courses_count' => $live_courses_count,

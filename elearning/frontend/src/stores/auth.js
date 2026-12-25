@@ -12,6 +12,9 @@ export const useAuthStore = defineStore('auth', {
     isFormateur: (state) => state.user?.role === 'formateur',
     isAdmin: (state) => state.user?.role === 'admin',
     isApprenant: (state) => state.user?.role === 'apprenant',
+    isPending: (state) => state.user?.status === 'pending',
+    isRejected: (state) => state.user?.status === 'rejected',
+    isApproved: (state) => !!state.user && (!state.user.status || state.user.status === 'approved'),
     canManageCourses: (state) => ['formateur', 'admin'].includes(state.user?.role),
   },
 
